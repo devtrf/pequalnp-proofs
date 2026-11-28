@@ -6261,14 +6261,366 @@ def rStrong : List (ℕ × ℕ) := [(1, 12), (2, 13), (4, 12), (8, 13), (16, 12)
 
 def strongPrior : List (ℕ × ℕ) := pv1.filter (fun e => e.2 ≥ 4)
 
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma strongRows_check : rStrong.all (demandedRow strongPrior) = true := by decide +kernel
+def floor2Bounds : List (ℕ × ℕ) := pr strongPrior 2
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma strongRows_sound : ∀ e ∈ rStrong, Imp [] e.1 e.2 :=
-  demandedAll strongRows_check (fun e he => hv1 e (List.mem_of_mem_filter he))
+lemma floor2_p : pOk 2 floor2Bounds = true := by decide +kernel
+
+def floor2mode0Cases : List (ℕ × ℕ) := [(0x10000000000000000, 0), (0x1000000000000000000000000000000000000000000000000000, 0), (0x1000, 0), (0x40000004000000, 0), (0x100000000000000000004000000000000010000, 0), (0x3feefbfffbfefffeffffffffeffffffbfffbfeffbfffbffbfeeffb, 0), (0x4000001000000000000100000040000000000000000000000, 0), (0x100000400000000000000000000000000000000004000000004, 0), (0x0, 1)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0Full : mFull floor2mode0Cases = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_0 : chk [] floor2Bounds 2 12 0 0x10000000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_1 : chk [] floor2Bounds 2 12 0 0x1000000000000000000000000000000000000000000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_2 : chk [] floor2Bounds 2 12 0 0x1000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_3 : chk [] floor2Bounds 2 12 0 0x40000004000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_4 : chk [] floor2Bounds 2 12 0 0x100000000000000000004000000000000010000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_5 : chk [] floor2Bounds 2 12 0 0x3feefbfffbfefffeffffffffeffffffbfffbfeffbfffbffbfeeffb 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_6 : chk [] floor2Bounds 2 12 0 0x4000001000000000000100000040000000000000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_7 : chk [] floor2Bounds 2 12 0 0x100000400000000000000000000000000000000004000000004 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode0_8 : chk [] floor2Bounds 2 12 0 0x0 1 = false := by decide +kernel
+
+lemma floor2mode0Checked (p : ℕ × ℕ) (hp : p ∈ floor2mode0Cases) :
+    chk [] floor2Bounds 2 12 0 p.1 p.2 = false := by
+  simp only [floor2mode0Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact floor2mode0_0
+  · exact floor2mode0_1
+  · exact floor2mode0_2
+  · exact floor2mode0_3
+  · exact floor2mode0_4
+  · exact floor2mode0_5
+  · exact floor2mode0_6
+  · exact floor2mode0_7
+  · exact floor2mode0_8
+
+def floor2mode1Cases : List (ℕ × ℕ) := [(0x3feefbbffbfffffffffffbffeffffffbfffbffffbfffbffbffeffa, 0), (0x1004000000000000000400000000000000000000000000000005, 0), (0x400400000000000000100000000000000000004000001000, 0), (0x100000000000000000000000000040004000040000004000000, 0), (0x0, 1)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode1Full : mFull floor2mode1Cases = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode1_0 : chk [] floor2Bounds 2 12 1 0x3feefbbffbfffffffffffbffeffffffbfffbffffbfffbffbffeffa 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode1_1 : chk [] floor2Bounds 2 12 1 0x1004000000000000000400000000000000000000000000000005 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode1_2 : chk [] floor2Bounds 2 12 1 0x400400000000000000100000000000000000004000001000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode1_3 : chk [] floor2Bounds 2 12 1 0x100000000000000000000000000040004000040000004000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2mode1_4 : chk [] floor2Bounds 2 12 1 0x0 1 = false := by decide +kernel
+
+lemma floor2mode1Checked (p : ℕ × ℕ) (hp : p ∈ floor2mode1Cases) :
+    chk [] floor2Bounds 2 12 1 p.1 p.2 = false := by
+  simp only [floor2mode1Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl | rfl | rfl
+  · exact floor2mode1_0
+  · exact floor2mode1_1
+  · exact floor2mode1_2
+  · exact floor2mode1_3
+  · exact floor2mode1_4
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2Other (t : ℕ) (hsmall : t < 13) (hlarge : 2 ≤ t) :
+    chk [] floor2Bounds 2 12 t FF 1 = false := by
+  interval_cases t <;> decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2 : Imp [] 2 13 := by
+  apply imp_of (Or.inl rfl) floor2_p (by decide)
+  · intro e he
+    unfold floor2Bounds pr strongPrior at he
+    exact hv1 e (List.mem_of_mem_filter (List.mem_of_mem_filter he))
+  · right
+    intro t ht
+    by_cases zero : t = 0
+    · subst t
+      exact ⟨floor2mode0Cases, floor2mode0Full, floor2mode0Checked⟩
+    by_cases one : t = 1
+    · subst t
+      exact ⟨floor2mode1Cases, floor2mode1Full, floor2mode1Checked⟩
+    refine ⟨[(FF,1)], ffull, ?_⟩
+    intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact floor2Other t (by omega) (by omega)
+
+def floor8Bounds : List (ℕ × ℕ) := pr strongPrior 8
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8_p : pOk 8 floor8Bounds = true := by decide +kernel
+
+def floor8mode0Cases : List (ℕ × ℕ) := [(0x1000000000000000000000000000000000000, 0), (0x40000000000000000000000000000400000000000000000000000, 0), (0x400000000000000000000000000001000000000040000000, 0), (0x1000000000000010000000000100000000, 0), (0x4001000000000000000000100000, 0), (0x2affffbffffffffefeffafffffbffebfffaeffffbffffebfeffeff, 0), (0x110000000000000000000000000000000040000000000000000000, 0), (0x100004000000000000000000040000000000100, 0), (0x0, 1)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0Full : mFull floor8mode0Cases = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_0 : chk [] floor8Bounds 8 12 0 0x1000000000000000000000000000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_1 : chk [] floor8Bounds 8 12 0 0x40000000000000000000000000000400000000000000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_2 : chk [] floor8Bounds 8 12 0 0x400000000000000000000000000001000000000040000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_3 : chk [] floor8Bounds 8 12 0 0x1000000000000010000000000100000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_4 : chk [] floor8Bounds 8 12 0 0x4001000000000000000000100000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_5 : chk [] floor8Bounds 8 12 0 0x2affffbffffffffefeffafffffbffebfffaeffffbffffebfeffeff 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_6 : chk [] floor8Bounds 8 12 0 0x110000000000000000000000000000000040000000000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_7 : chk [] floor8Bounds 8 12 0 0x100004000000000000000000040000000000100 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode0_8 : chk [] floor8Bounds 8 12 0 0x0 1 = false := by decide +kernel
+
+lemma floor8mode0Checked (p : ℕ × ℕ) (hp : p ∈ floor8mode0Cases) :
+    chk [] floor8Bounds 8 12 0 p.1 p.2 = false := by
+  simp only [floor8mode0Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact floor8mode0_0
+  · exact floor8mode0_1
+  · exact floor8mode0_2
+  · exact floor8mode0_3
+  · exact floor8mode0_4
+  · exact floor8mode0_5
+  · exact floor8mode0_6
+  · exact floor8mode0_7
+  · exact floor8mode0_8
+
+def floor8mode1Cases : List (ℕ × ℕ) := [(0x140000400000000001000000000000000000000040000000000000, 0), (0x2bffffbffffffffffeffafffffbbfffeffbeffffbffffebfeffeff, 0), (0x1000004000010040000000000100100000, 0), (0x4000000400000001000000000040000100, 0), (0x0, 1)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode1Full : mFull floor8mode1Cases = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode1_0 : chk [] floor8Bounds 8 12 1 0x140000400000000001000000000000000000000040000000000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode1_1 : chk [] floor8Bounds 8 12 1 0x2bffffbffffffffffeffafffffbbfffeffbeffffbffffebfeffeff 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode1_2 : chk [] floor8Bounds 8 12 1 0x1000004000010040000000000100100000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode1_3 : chk [] floor8Bounds 8 12 1 0x4000000400000001000000000040000100 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8mode1_4 : chk [] floor8Bounds 8 12 1 0x0 1 = false := by decide +kernel
+
+lemma floor8mode1Checked (p : ℕ × ℕ) (hp : p ∈ floor8mode1Cases) :
+    chk [] floor8Bounds 8 12 1 p.1 p.2 = false := by
+  simp only [floor8mode1Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl | rfl | rfl
+  · exact floor8mode1_0
+  · exact floor8mode1_1
+  · exact floor8mode1_2
+  · exact floor8mode1_3
+  · exact floor8mode1_4
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8Other (t : ℕ) (hsmall : t < 13) (hlarge : 2 ≤ t) :
+    chk [] floor8Bounds 8 12 t FF 1 = false := by
+  interval_cases t <;> decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor8 : Imp [] 8 13 := by
+  apply imp_of (Or.inl rfl) floor8_p (by decide)
+  · intro e he
+    unfold floor8Bounds pr strongPrior at he
+    exact hv1 e (List.mem_of_mem_filter (List.mem_of_mem_filter he))
+  · right
+    intro t ht
+    by_cases zero : t = 0
+    · subst t
+      exact ⟨floor8mode0Cases, floor8mode0Full, floor8mode0Checked⟩
+    by_cases one : t = 1
+    · subst t
+      exact ⟨floor8mode1Cases, floor8mode1Full, floor8mode1Checked⟩
+    refine ⟨[(FF,1)], ffull, ?_⟩
+    intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact floor8Other t (by omega) (by omega)
+
+def floor64Bounds : List (ℕ × ℕ) := pr strongPrior 64
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64_p : pOk 64 floor64Bounds = true := by decide +kernel
+
+def floor64mode0Cases : List (ℕ × ℕ) := [(0x10000100040000000000000040000000000000000040400000000, 0), (0x3effffefffafeffffefffffffbbffffbffefffffffbbfbfbffffff, 0), (0x10100001000000004000040010000000400004000000, 0), (0x0, 1)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode0Full : mFull floor64mode0Cases = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode0_0 : chk [] floor64Bounds 64 12 0 0x10000100040000000000000040000000000000000040400000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode0_1 : chk [] floor64Bounds 64 12 0 0x3effffefffafeffffefffffffbbffffbffefffffffbbfbfbffffff 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode0_2 : chk [] floor64Bounds 64 12 0 0x10100001000000004000040010000000400004000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode0_3 : chk [] floor64Bounds 64 12 0 0x0 1 = false := by decide +kernel
+
+lemma floor64mode0Checked (p : ℕ × ℕ) (hp : p ∈ floor64mode0Cases) :
+    chk [] floor64Bounds 64 12 0 p.1 p.2 = false := by
+  simp only [floor64mode0Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl | rfl
+  · exact floor64mode0_0
+  · exact floor64mode0_1
+  · exact floor64mode0_2
+  · exact floor64mode0_3
+
+def floor64mode1Cases : List (ℕ × ℕ) := [(0x100050100000000000004000040010000000440404000000, 0), (0x3fffffefffafefffffffffffffbffffbffefffffffbbfbfbffffff, 0), (0x0, 1)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode1Full : mFull floor64mode1Cases = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode1_0 : chk [] floor64Bounds 64 12 1 0x100050100000000000004000040010000000440404000000 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode1_1 : chk [] floor64Bounds 64 12 1 0x3fffffefffafefffffffffffffbffffbffefffffffbbfbfbffffff 0 = false := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64mode1_2 : chk [] floor64Bounds 64 12 1 0x0 1 = false := by decide +kernel
+
+lemma floor64mode1Checked (p : ℕ × ℕ) (hp : p ∈ floor64mode1Cases) :
+    chk [] floor64Bounds 64 12 1 p.1 p.2 = false := by
+  simp only [floor64mode1Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
+  rcases hp with rfl | rfl | rfl
+  · exact floor64mode1_0
+  · exact floor64mode1_1
+  · exact floor64mode1_2
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64Other (t : ℕ) (hsmall : t < 13) (hlarge : 2 ≤ t) :
+    chk [] floor64Bounds 64 12 t FF 1 = false := by
+  interval_cases t <;> decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor64 : Imp [] 64 13 := by
+  apply imp_of (Or.inl rfl) floor64_p (by decide)
+  · intro e he
+    unfold floor64Bounds pr strongPrior at he
+    exact hv1 e (List.mem_of_mem_filter (List.mem_of_mem_filter he))
+  · right
+    intro t ht
+    by_cases zero : t = 0
+    · subst t
+      exact ⟨floor64mode0Cases, floor64mode0Full, floor64mode0Checked⟩
+    by_cases one : t = 1
+    · subst t
+      exact ⟨floor64mode1Cases, floor64mode1Full, floor64mode1Checked⟩
+    refine ⟨[(FF,1)], ffull, ?_⟩
+    intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact floor64Other t (by omega) (by omega)
+
+def easyFloors : List (ℕ × ℕ) := [(1,12), (4,12), (16,12), (32,12), (128,12)]
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma easyFloors_check : easyFloors.all (demandedRow strongPrior) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma easyFloors_sound : ∀ e ∈ easyFloors, Imp [] e.1 e.2 :=
+  demandedAll easyFloors_check (fun e he => hv1 e (List.mem_of_mem_filter he))
+
+lemma strongRows_sound : ∀ e ∈ rStrong, Imp [] e.1 e.2 := by
+  intro e he
+  simp only [rStrong, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact easyFloors_sound (1,12) (by decide)
+  · exact floor2
+  · exact easyFloors_sound (4,12) (by decide)
+  · exact floor8
+  · exact easyFloors_sound (16,12) (by decide)
+  · exact easyFloors_sound (32,12) (by decide)
+  · exact floor64
+  · exact easyFloors_sound (128,12) (by decide)
 
 private def graph : (Fin 8 → Bool) → Bool := fun x =>
   decide (∃ i < ([0, 2, 1, 3, 0, 4, 2, 4, 0, 5, 1, 5, 3, 5, 0, 6, 1, 6, 2, 6, 3, 6, 4, 6, 0, 7, 1, 7, 2, 7, 3, 7, 5, 7] : List ℕ).length / 2, (List.ofFn x).getD (([0, 2, 1, 3, 0, 4, 2, 4, 0, 5, 1, 5, 3, 5, 0, 6, 1, 6, 2, 6, 3, 6, 4, 6, 0, 7, 1, 7, 2, 7, 3, 7, 5, 7] : List ℕ).getD (2 * i) 0) false = true ∧ (List.ofFn x).getD (([0, 2, 1, 3, 0, 4, 2, 4, 0, 5, 1, 5, 3, 5, 0, 6, 1, 6, 2, 6, 3, 6, 4, 6, 0, 7, 1, 7, 2, 7, 3, 7, 5, 7] : List ℕ).getD (2 * i + 1) 0) false = true)
