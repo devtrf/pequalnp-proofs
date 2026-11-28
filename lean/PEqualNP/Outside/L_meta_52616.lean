@@ -3079,7 +3079,9 @@ def kz (Z : ℕ) : ℕ := (List.range 8).foldr (fun i bad =>
   let bad1 := bif Z.testBit (8+i) then (a &&& b &&& FULL) ^^^ FULL else 0
   bad ||| bad0 ||| bad1) 0
 def lz (Z : ℕ) : ℕ := Nat.land I.AA (Nat.xor (kz Z) FULL)
-def fz (Z : ℕ) : ℕ := Nat.land FPM (Nat.xor (kz Z) FULL)
+def symmetryCode : ℕ := 65538
+def fz (Z : ℕ) : ℕ :=
+  Nat.land (if Nat.beq Z symmetryCode then 0xefffffeeff9fff9f else FPM) (Nat.xor (kz Z) FULL)
 def mz (Z : ℕ) : ℕ := Nat.lor (Nat.lor (lz Z) (fz Z)) (Nat.shiftLeft (lz Z) I.NN)
 def tz (Z : ℕ) : ℕ := Nat.land I.TG (mz Z)
 
@@ -4841,18 +4843,10 @@ noncomputable def demanded (Z : ℕ) : List W :=
   let bank := avl [] (mz Z) (rawL [])
   bank.filter (fun w => !Nat.beq (Nat.land (sp true (lz Z) w.s) (wst true (lz Z) bank)) 0)
 
-lemma demanded_bound {Z L : ℕ} (enough : L < (demanded Z).length) : Imp [] Z L := by
+lemma demandedLiveBound {Z k t : ℕ} {S : Finset ℕ}
+    (hS : (S : Set ℕ) ⊆ C (mz Z) (WZ [] Z))
+    (live : Live Z0 (mz Z) (tz Z) k t S) : (demanded Z).length ≤ S.card := by
   classical
-  intro q hq solution
-  let existsSol : ∃ n, Sol Z0 (mz Z) (tz Z) n (C (mz Z) (WZ [] Z)) := ⟨q, solution⟩
-  obtain ⟨k, hk, t, S, hS, live⟩ := (Nat.find_spec existsSol).live
-  have leSize := le_trans hk (Nat.find_min' existsSol solution)
-  have ambient : C (mz Z) (S : Set ℕ) ⊆ C (mz Z) (WZ [] Z) := by
-    rintro x (hx | hx)
-    · exact hS hx
-    · exact Or.inr hx
-  have minimal : Min Z0 (mz Z) (tz Z) k t S :=
-    ⟨live, fun n hn smaller => Nat.find_min existsSol (lt_of_lt_of_le hn hk) (smaller.mono le_rfl ambient)⟩
   let bank := avl [] (mz Z) (rawL [])
   let all := (bank.map W.s).toFinset
   obtain ⟨sorted, _, hasWire⟩ := avl_spec [] (mz Z) (rawL [])
@@ -4890,6 +4884,21 @@ lemma demanded_bound {Z L : ℕ} (enough : L < (demanded Z).length) : Imp [] Z L
     nodup.sublist (List.filter_sublist.map W.s)
   have card := Finset.card_le_card contained
   rw [List.toFinset_card_of_nodup allNodup, List.length_map] at card
+  exact card
+
+lemma demanded_bound {Z L : ℕ} (enough : L < (demanded Z).length) : Imp [] Z L := by
+  classical
+  intro q hq solution
+  let existsSol : ∃ n, Sol Z0 (mz Z) (tz Z) n (C (mz Z) (WZ [] Z)) := ⟨q, solution⟩
+  obtain ⟨k, hk, t, S, hS, live⟩ := (Nat.find_spec existsSol).live
+  have leSize := le_trans hk (Nat.find_min' existsSol solution)
+  have ambient : C (mz Z) (S : Set ℕ) ⊆ C (mz Z) (WZ [] Z) := by
+    rintro x (hx | hx)
+    · exact hS hx
+    · exact Or.inr hx
+  have minimal : Min Z0 (mz Z) (tz Z) k t S :=
+    ⟨live, fun n hn smaller => Nat.find_min existsSol (lt_of_lt_of_le hn hk) (smaller.mono le_rfl ambient)⟩
+  have card := demandedLiveBound hS live
   have sz := minimal.size.1
   omega
 
@@ -4917,35 +4926,48 @@ lemma Steps.widen {m T q u S} (h : Steps m T q u S) :
   | un ha _ ih => intro _ hs; exact .un (hs ha) (ih (Set.insert_subset_insert hs))
   | bi ha hb _ ih => intro _ hs; exact .bi (hs ha) (hs hb) (ih (Set.insert_subset_insert hs))
 
-lemma Steps.liveCount {m T q u S} (h : Steps m T q u S) :
+lemma Steps.liveBound {m T q u S} (h : Steps m T q u S) :
     ∃ k t, ∃ S0 : Finset ℕ, k ≤ q ∧ t ≤ u ∧ u + k ≤ q + t ∧
-      (S0 : Set ℕ) ⊆ S ∧ Live Z0 m T k t S0 := by
+      (S0 : Set ℕ) ⊆ S ∧ Live Z0 m T k t S0 ∧ S0.card + t ≤ k + 1 := by
   induction h with
-  | @done S h => exact ⟨0, 0, {T}, le_rfl, le_rfl, le_rfl, by simpa using h, .stop⟩
+  | @done S h => exact ⟨0, 0, {T}, le_rfl, le_rfl, le_rfl, by simpa using h, .stop, by simp⟩
   | @un q u S a ha _ ih =>
-    obtain ⟨k,t,S1,hk,ht,hc,hs,hl⟩ := ih
+    obtain ⟨k,t,S1,hk,ht,hc,hs,hl,hsize⟩ := ih
     by_cases hg : a ^^^ m ∈ S1
-    · refine ⟨k+1, t+1, insert a (S1.erase (a ^^^ m)), by omega, by omega, by omega, ?_, .un (by rwa [Finset.insert_erase hg])⟩
+    · have insertSize := Finset.card_insert_le a (S1.erase (a ^^^ m))
+      have eraseSize := Finset.card_erase_of_mem hg
+      have positive : 0 < S1.card := Finset.card_pos.mpr ⟨_, hg⟩
+      refine ⟨k+1, t+1, insert a (S1.erase (a ^^^ m)), by omega, by omega, by omega, ?_, .un (by rwa [Finset.insert_erase hg]), by omega⟩
       intro x hx
       simp at hx
       rcases hx with rfl | ⟨h1,h2⟩
       · exact ha
       · exact (hs h1).resolve_left h2
-    · exact ⟨k,t,S1,by omega,by omega,by omega,fun x hx => (hs hx).resolve_left (fun e => hg (e ▸ hx)),hl⟩
+    · exact ⟨k,t,S1,by omega,by omega,by omega,fun x hx => (hs hx).resolve_left (fun e => hg (e ▸ hx)),hl,hsize⟩
   | @bi q u S d a b ha hb _ ih =>
-    obtain ⟨k,t,S1,hk,ht,hc,hs,hl⟩ := ih
+    obtain ⟨k,t,S1,hk,ht,hc,hs,hl,hsize⟩ := ih
     by_cases hg : op d a b ∈ S1
     · by_cases hab : a = b
       · subst hab; rw [op_self] at hs
-        exact ⟨k,t,S1,by omega,by omega,by omega,fun x hx => (hs hx).elim (fun e => e ▸ ha) id,hl⟩
-      refine ⟨k+1,t,insert a (insert b (S1.erase (op d a b))),by omega,by omega,by omega,?_,.bi hab (al0 _ _ _) (by rwa [Finset.insert_erase hg])⟩
+        exact ⟨k,t,S1,by omega,by omega,by omega,fun x hx => (hs hx).elim (fun e => e ▸ ha) id,hl,hsize⟩
+      have innerSize := Finset.card_insert_le b (S1.erase (op d a b))
+      have outerSize := Finset.card_insert_le a (insert b (S1.erase (op d a b)))
+      have eraseSize := Finset.card_erase_of_mem hg
+      have positive : 0 < S1.card := Finset.card_pos.mpr ⟨_, hg⟩
+      refine ⟨k+1,t,insert a (insert b (S1.erase (op d a b))),by omega,by omega,by omega,?_,.bi hab (al0 _ _ _) (by rwa [Finset.insert_erase hg]), by omega⟩
       intro x hx
       simp at hx
       rcases hx with rfl | rfl | ⟨h1,h2⟩
       · exact ha
       · exact hb
       · exact (hs h1).resolve_left h2
-    · exact ⟨k,t,S1,by omega,by omega,by omega,fun x hx => (hs hx).resolve_left (fun e => hg (e ▸ hx)),hl⟩
+    · exact ⟨k,t,S1,by omega,by omega,by omega,fun x hx => (hs hx).resolve_left (fun e => hg (e ▸ hx)),hl,hsize⟩
+
+lemma Steps.liveCount {m T q u S} (h : Steps m T q u S) :
+    ∃ k t, ∃ S0 : Finset ℕ, k ≤ q ∧ t ≤ u ∧ u + k ≤ q + t ∧
+      (S0 : Set ℕ) ⊆ S ∧ Live Z0 m T k t S0 := by
+  obtain ⟨k,t,S0,hk,ht,hc,hs,hl,_⟩ := h.liveBound
+  exact ⟨k,t,S0,hk,ht,hc,hs,hl⟩
 
 section countProjection
 variable {m T n : ℕ} (hn : n &&& m = n)
@@ -6172,12 +6194,27 @@ lemma checkedGrade {t : ℕ} {before : List (ℕ × ℕ)} {e : ℕ × ℕ}
       subst p
       simpa using chk
 
+lemma demandedGrade {Z L t : ℕ} (enough : L < (demanded Z).length) : HasGrade t (Z,L) := by
+  intro q u hu hq steps
+  change q < L + u at hq
+  obtain ⟨k,v,S,_,_,budget,subset,live,size⟩ := steps.liveBound
+  have essential : (demanded Z).length ≤ S.card := demandedLiveBound (Z := Z) subset live
+  omega
+
+noncomputable def demandedGradeTest (t : ℕ) (before : List (ℕ × ℕ)) (e : ℕ × ℕ) : Bool :=
+  Nat.ble (e.2 + 1 - t + 1) (demanded e.1).length || gradeTest t before e
+
 lemma addGrades {t : ℕ} {before group : List (ℕ × ℕ)}
     (lower : ∀ e ∈ group, Imp [] e.1 e.2)
     (prior : ∀ e ∈ before, HasGrade t (gradedRow t e))
-    (checks : group.all (gradeTest t before) = true) :
-    ∀ e ∈ group, HasGrade t (gradedRow t e) :=
-  fun e he => checkedGrade (lower e he) prior (List.all_eq_true.1 checks e he)
+    (checks : group.all (demandedGradeTest t before) = true) :
+    ∀ e ∈ group, HasGrade t (gradedRow t e) := by
+  intro e he
+  have checked := List.all_eq_true.mp checks e he
+  simp only [demandedGradeTest, Bool.or_eq_true] at checked
+  rcases checked with direct | computed
+  · exact demandedGrade (Nat.lt_of_succ_le (Nat.le_of_ble_eq_true direct))
+  · exact checkedGrade (lower e he) prior computed
 
 lemma joinGrades {t : ℕ} {a b : List (ℕ × ℕ)}
     (h1 : ∀ e ∈ a, HasGrade t (gradedRow t e))
@@ -6193,33 +6230,85 @@ lemma gradeWeak {z h t : ℕ} (floor : Imp [] z h) : HasGrade t (z,h-t) := by
   obtain ⟨k,v,S,hk,_,_,hS,hl⟩ := st.liveCount
   exact floor k (by omega) (hl.sol.mono le_rfl hS)
 
+noncomputable def jointRow (ordinary graded : List (ℕ × ℕ)) (e : ℕ × ℕ) : Bool :=
+  Nat.ble (e.2 + 1) (demanded e.1).length ||
+    (okE [] (pr ordinary e.1) e && gradeTest 1 graded e)
+
+lemma jointRows {ordinary graded group : List (ℕ × ℕ)}
+    (floor : ∀ e ∈ ordinary, Imp [] e.1 e.2)
+    (prior : ∀ e ∈ graded, HasGrade 1 (gradedRow 1 e))
+    (test : group.all (jointRow ordinary graded) = true) :
+    ∀ e ∈ group, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) := by
+  intro e he
+  have check := List.all_eq_true.mp test e he
+  simp only [jointRow, Bool.or_eq_true, Bool.and_eq_true] at check
+  rcases check with included | ⟨floorChecked, gradeChecked⟩
+  · have enough := Nat.lt_of_succ_le (Nat.le_of_ble_eq_true included)
+    exact ⟨demanded_bound enough, by
+      rcases e with ⟨z,k⟩
+      simpa [gradedRow] using (demandedGrade (t := 1) enough)⟩
+  · have recognized := imp_okE (Or.inl rfl) floorChecked (fun r hr => floor r (List.mem_of_mem_filter hr))
+    exact ⟨recognized, checkedGrade recognized prior gradeChecked⟩
+
 section inst_data
 def r5 : List (ℕ × ℕ) := [(31, 1), (47, 1), (55, 2), (59, 2), (61, 2), (62, 2), (79, 1), (87, 4), (91, 2), (93, 4), (94, 4), (103, 1), (107, 2), (109, 1), (110, 2), (115, 2), (117, 4), (118, 2), (121, 2), (122, 4), (124, 2), (143, 1), (151, 2), (155, 1), (157, 2), (158, 2), (167, 2), (171, 4), (173, 2), (174, 4), (179, 2), (181, 4), (182, 2), (185, 2), (186, 4), (188, 2), (199, 1), (203, 1), (205, 1), (206, 2), (211, 1), (213, 4), (214, 2), (217, 1), (218, 2), (220, 2), (227, 1), (229, 1), (230, 1), (233, 1), (234, 4), (236, 1), (241, 1), (242, 1), (244, 1), (248, 1)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma chk5 : r5.all (demandedRow []) = true := by decide +kernel
-lemma i5 : ∀ e ∈ r5, Imp [] e.1 e.2 := demandedAll (T := []) chk5 (by simp)
+lemma chk5 : r5.all (jointRow [] []) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma chk5_sound : ∀ e ∈ r5, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows (by simp) (by simp) chk5
+lemma i5 : ∀ e ∈ r5, Imp [] e.1 e.2 := fun e h => (chk5_sound e h).1
+def grade5 : List (ℕ × ℕ) := r5
+lemma grade5_sound : ∀ e ∈ grade5, HasGrade 1 (gradedRow 1 e) := (fun e h => (chk5_sound e h).2)
+
 def rs5 : List (ℕ × ℕ) := r5
 lemma is5 : ∀ e ∈ rs5, Imp [] e.1 e.2 := i5
 def r4 : List (ℕ × ℕ) := [(15, 3), (23, 5), (27, 4), (29, 5), (30, 5), (39, 4), (43, 5), (45, 4), (46, 5), (51, 3), (53, 5), (54, 3), (57, 3), (58, 5), (60, 3), (71, 4), (75, 4), (77, 4), (78, 5), (83, 5), (85, 7), (86, 5), (89, 5), (90, 5), (92, 5), (99, 4), (101, 4), (102, 4), (105, 4), (106, 5), (108, 4), (113, 5), (114, 5), (116, 5), (120, 5), (135, 4), (139, 4), (141, 4), (142, 5), (147, 4), (149, 5), (150, 3), (153, 4), (154, 5), (156, 3), (163, 5), (165, 5), (166, 5), (169, 5), (170, 7), (172, 5), (177, 5), (178, 5), (180, 5), (184, 5), (195, 3), (197, 4), (198, 4), (201, 3), (202, 5), (204, 4), (209, 4), (210, 4), (212, 5), (216, 4), (225, 3), (226, 4), (228, 3), (232, 4), (240, 3)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma chk4 : r4.all (demandedRow rs5) = true := by decide +kernel
-lemma i4 : ∀ e ∈ r4, Imp [] e.1 e.2 := demandedAll (T := rs5) chk4 is5
+lemma chk4 : r4.all (jointRow rs5 grade5) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma chk4_sound : ∀ e ∈ r4, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows is5 grade5_sound chk4
+lemma i4 : ∀ e ∈ r4, Imp [] e.1 e.2 := fun e h => (chk4_sound e h).1
+def grade4 : List (ℕ × ℕ) := grade5 ++ r4
+lemma grade4_sound : ∀ e ∈ grade4, HasGrade 1 (gradedRow 1 e) := joinGrades grade5_sound (fun e h => (chk4_sound e h).2)
+
 def rs4 : List (ℕ × ℕ) := r4 ++ rs5
 lemma is4 : ∀ e ∈ rs4, Imp [] e.1 e.2 := apI i4 is5
 def r3 : List (ℕ × ℕ) := [(7, 7), (11, 7), (13, 7), (14, 8), (19, 6), (21, 8), (22, 6), (25, 6), (26, 7), (28, 6), (35, 6), (37, 7), (38, 6), (41, 6), (42, 8), (44, 6), (49, 6), (50, 6), (52, 6), (56, 6), (67, 7), (69, 7), (70, 7), (73, 7), (74, 7), (76, 7), (81, 8), (82, 7), (84, 8), (88, 7), (97, 7), (98, 7), (100, 7), (104, 7), (112, 8), (131, 7), (133, 7), (134, 6), (137, 7), (138, 8), (140, 6), (145, 7), (146, 6), (148, 6), (152, 6), (161, 8), (162, 8), (164, 8), (168, 8), (176, 8), (193, 6), (194, 7), (196, 7), (200, 7), (208, 7), (224, 6)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma chk3 : r3.all (demandedRow rs4) = true := by decide +kernel
-lemma i3 : ∀ e ∈ r3, Imp [] e.1 e.2 := demandedAll (T := rs4) chk3 is4
+lemma chk3 : r3.all (jointRow rs4 grade4) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma chk3_sound : ∀ e ∈ r3, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows is4 grade4_sound chk3
+lemma i3 : ∀ e ∈ r3, Imp [] e.1 e.2 := fun e h => (chk3_sound e h).1
+def grade3 : List (ℕ × ℕ) := grade4 ++ r3
+lemma grade3_sound : ∀ e ∈ grade3, HasGrade 1 (gradedRow 1 e) := joinGrades grade4_sound (fun e h => (chk3_sound e h).2)
+
 def rs3 : List (ℕ × ℕ) := r3 ++ rs4
 lemma is3 : ∀ e ∈ rs3, Imp [] e.1 e.2 := apI i3 is4
 def r2 : List (ℕ × ℕ) := [(3, 9), (5, 10), (6, 9), (9, 9), (10, 10), (12, 9), (17, 9), (18, 9), (20, 9), (24, 9), (33, 9), (34, 9), (36, 9), (40, 9), (48, 9), (65, 10), (66, 10), (68, 10), (72, 10), (80, 10), (96, 10), (129, 10), (130, 9), (132, 9), (136, 9), (144, 9), (160, 11), (192, 10)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma chk2 : r2.all (demandedRow rs3) = true := by decide +kernel
-lemma i2 : ∀ e ∈ r2, Imp [] e.1 e.2 := demandedAll (T := rs3) chk2 is3
+lemma chk2 : r2.all (jointRow rs3 grade3) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma chk2_sound : ∀ e ∈ r2, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows is3 grade3_sound chk2
+lemma i2 : ∀ e ∈ r2, Imp [] e.1 e.2 := fun e h => (chk2_sound e h).1
+def grade2 : List (ℕ × ℕ) := grade3 ++ r2
+lemma grade2_sound : ∀ e ∈ grade2, HasGrade 1 (gradedRow 1 e) := joinGrades grade3_sound (fun e h => (chk2_sound e h).2)
+
 def rs2 : List (ℕ × ℕ) := r2 ++ rs3
 lemma is2 : ∀ e ∈ rs2, Imp [] e.1 e.2 := apI i2 is3
 def r1 : List (ℕ × ℕ) := []
@@ -6232,42 +6321,159 @@ lemma is1 : ∀ e ∈ rs1, Imp [] e.1 e.2 := apI i1 is2
 def pin4 : List (ℕ × ℕ) := [(270, 3), (278, 2), (282, 3), (284, 2), (294, 2), (298, 3), (300, 2), (306, 2), (308, 3), (312, 2), (326, 2), (330, 3), (332, 2), (338, 2), (340, 3), (344, 2), (354, 2), (356, 3), (360, 2), (368, 3), (390, 2), (394, 3), (396, 2), (402, 2), (404, 3), (408, 2), (418, 2), (420, 3), (424, 2), (432, 3), (450, 2), (452, 3), (456, 2), (464, 3), (480, 3), (525, 2), (533, 3), (537, 2), (540, 2), (549, 2), (553, 3), (556, 3), (561, 2), (564, 2), (568, 3), (581, 2), (585, 3), (588, 3), (593, 2), (596, 2), (600, 3), (609, 3), (612, 3), (616, 5), (624, 3), (645, 2), (649, 3), (652, 3), (657, 2), (660, 2), (664, 3), (673, 3), (676, 3), (680, 5), (688, 3), (705, 3), (708, 3), (712, 5), (720, 3), (736, 5), (1035, 2), (1043, 3), (1049, 3), (1050, 2), (1059, 2), (1065, 2), (1066, 3), (1073, 3), (1074, 2), (1080, 2), (1091, 3), (1097, 3), (1098, 2), (1105, 5), (1106, 3), (1112, 3), (1121, 3), (1122, 2), (1128, 2), (1136, 3), (1155, 3), (1161, 3), (1162, 2), (1169, 5), (1170, 3), (1176, 3), (1185, 3), (1186, 2), (1192, 2), (1200, 3), (1217, 5), (1218, 3), (1224, 3), (1232, 5), (1248, 3), (2055, 2), (2067, 2), (2069, 3), (2070, 2), (2083, 3), (2085, 2), (2086, 3), (2097, 2), (2098, 3), (2100, 2), (2115, 3), (2117, 2), (2118, 3), (2129, 2), (2130, 3), (2132, 2), (2145, 3), (2146, 5), (2148, 3), (2160, 3), (2179, 3), (2181, 2), (2182, 3), (2193, 2), (2194, 3), (2196, 2), (2209, 3), (2210, 5), (2212, 3), (2224, 3), (2241, 3), (2242, 5), (2244, 3), (2256, 3), (2272, 5), (4103, 5), (4107, 3), (4109, 5), (4110, 3), (4131, 3), (4133, 5), (4134, 3), (4137, 3), (4138, 2), (4140, 3), (4163, 5), (4165, 7), (4166, 5), (4169, 5), (4170, 3), (4172, 5), (4193, 5), (4194, 3), (4196, 5), (4200, 3), (4227, 3), (4229, 5), (4230, 3), (4233, 3), (4234, 2), (4236, 3), (4257, 3), (4258, 2), (4260, 3), (4264, 2), (4289, 5), (4290, 3), (4292, 5), (4296, 3), (4320, 3), (8199, 3), (8203, 5), (8205, 3), (8206, 3), (8211, 3), (8213, 2), (8214, 2), (8217, 3), (8218, 3), (8220, 2), (8259, 3), (8261, 2), (8262, 2), (8265, 3), (8266, 3), (8268, 2), (8273, 2), (8274, 2), (8276, 3), (8280, 2), (8323, 5), (8325, 3), (8326, 3), (8329, 5), (8330, 5), (8332, 3), (8337, 3), (8338, 3), (8340, 2), (8344, 3), (8385, 3), (8386, 3), (8388, 2), (8392, 3), (8400, 2), (16391, 3), (16395, 3), (16397, 3), (16398, 3), (16403, 3), (16405, 3), (16406, 3), (16409, 3), (16410, 3), (16412, 3), (16419, 2), (16421, 2), (16422, 2), (16425, 2), (16426, 2), (16428, 2), (16433, 2), (16434, 2), (16436, 2), (16440, 2), (16515, 2), (16517, 2), (16518, 2), (16521, 2), (16522, 2), (16524, 2), (16529, 2), (16530, 2), (16532, 2), (16536, 2), (16545, 3), (16546, 3), (16548, 3), (16552, 3), (16560, 3), (32775, 3), (32779, 3), (32781, 3), (32782, 3), (32787, 2), (32789, 2), (32790, 2), (32793, 2), (32794, 2), (32796, 2), (32803, 3), (32805, 3), (32806, 3), (32809, 3), (32810, 3), (32812, 3), (32817, 2), (32818, 2), (32820, 2), (32824, 2), (32835, 2), (32837, 2), (32838, 2), (32841, 2), (32842, 2), (32844, 2), (32849, 3), (32850, 3), (32852, 3), (32856, 3), (32865, 2), (32866, 2), (32868, 2), (32872, 2), (32880, 3)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma v4 : pin4.all (demandedRow rs1) = true := by decide +kernel
-lemma h4 : ∀ e ∈ pin4, Imp [] e.1 e.2 := demandedAll (T := rs1) v4 is1
+lemma v4 : pin4.all (jointRow rs1 grade2) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma v4_sound : ∀ e ∈ pin4, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows is1 grade2_sound v4
+lemma h4 : ∀ e ∈ pin4, Imp [] e.1 e.2 := fun e h => (v4_sound e h).1
+def gradePin4 : List (ℕ × ℕ) := grade2 ++ pin4
+lemma gradePin4_sound : ∀ e ∈ gradePin4, HasGrade 1 (gradedRow 1 e) := joinGrades grade2_sound (fun e h => (v4_sound e h).2)
+
 def pv4 : List (ℕ × ℕ) := rs1 ++ pin4
 lemma hv4 : ∀ e ∈ pv4, Imp [] e.1 e.2 := apI is1 h4
 def pin3 : List (ℕ × ℕ) := [(262, 3), (266, 4), (268, 3), (274, 3), (276, 4), (280, 3), (290, 3), (292, 4), (296, 3), (304, 4), (322, 3), (324, 4), (328, 3), (336, 4), (352, 4), (386, 3), (388, 4), (392, 3), (400, 4), (416, 4), (448, 4), (517, 3), (521, 4), (524, 4), (529, 3), (532, 3), (536, 4), (545, 4), (548, 4), (552, 6), (560, 4), (577, 4), (580, 4), (584, 6), (592, 4), (608, 6), (641, 4), (644, 4), (648, 6), (656, 4), (672, 6), (704, 6), (1027, 4), (1033, 4), (1034, 3), (1041, 6), (1042, 4), (1048, 4), (1057, 4), (1058, 3), (1064, 3), (1072, 4), (1089, 6), (1090, 4), (1096, 4), (1104, 6), (1120, 4), (1153, 6), (1154, 4), (1160, 4), (1168, 6), (1184, 4), (1216, 6), (2051, 4), (2053, 3), (2054, 4), (2065, 3), (2066, 4), (2068, 3), (2081, 4), (2082, 6), (2084, 4), (2096, 4), (2113, 4), (2114, 6), (2116, 4), (2128, 4), (2144, 6), (2177, 4), (2178, 6), (2180, 4), (2192, 4), (2208, 6), (2240, 6), (4099, 6), (4101, 8), (4102, 6), (4105, 6), (4106, 4), (4108, 6), (4129, 6), (4130, 4), (4132, 6), (4136, 4), (4161, 8), (4162, 6), (4164, 8), (4168, 6), (4192, 6), (4225, 6), (4226, 4), (4228, 6), (4232, 4), (4256, 4), (4288, 6), (8195, 6), (8197, 4), (8198, 4), (8201, 6), (8202, 6), (8204, 4), (8209, 4), (8210, 4), (8212, 3), (8216, 4), (8257, 4), (8258, 4), (8260, 3), (8264, 4), (8272, 3), (8321, 6), (8322, 6), (8324, 4), (8328, 6), (8336, 4), (8384, 4), (16387, 4), (16389, 4), (16390, 4), (16393, 4), (16394, 4), (16396, 4), (16401, 4), (16402, 4), (16404, 4), (16408, 4), (16417, 3), (16418, 3), (16420, 3), (16424, 3), (16432, 3), (16513, 3), (16514, 3), (16516, 3), (16520, 3), (16528, 3), (16544, 4), (32771, 4), (32773, 4), (32774, 4), (32777, 4), (32778, 4), (32780, 4), (32785, 3), (32786, 3), (32788, 3), (32792, 3), (32801, 4), (32802, 4), (32804, 4), (32808, 4), (32816, 3), (32833, 3), (32834, 3), (32836, 3), (32840, 3), (32848, 4), (32864, 3)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma v3 : pin3.all (demandedRow pv4) = true := by decide +kernel
-lemma h3 : ∀ e ∈ pin3, Imp [] e.1 e.2 := demandedAll (T := pv4) v3 hv4
+lemma v3 : pin3.all (jointRow pv4 gradePin4) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma v3_sound : ∀ e ∈ pin3, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows hv4 gradePin4_sound v3
+lemma h3 : ∀ e ∈ pin3, Imp [] e.1 e.2 := fun e h => (v3_sound e h).1
+def gradePin3 : List (ℕ × ℕ) := gradePin4 ++ pin3
+lemma gradePin3_sound : ∀ e ∈ gradePin3, HasGrade 1 (gradedRow 1 e) := joinGrades gradePin4_sound (fun e h => (v3_sound e h).2)
+
 def pv3 : List (ℕ × ℕ) := pv4 ++ pin3
 lemma hv3 : ∀ e ∈ pv3, Imp [] e.1 e.2 := apI hv4 h3
 def pin2 : List (ℕ × ℕ) := [(258, 4), (260, 5), (264, 4), (272, 5), (288, 5), (320, 5), (384, 5), (513, 5), (516, 5), (520, 7), (528, 5), (544, 7), (576, 7), (640, 7), (1025, 7), (1026, 5), (1032, 5), (1040, 7), (1056, 5), (1088, 7), (1152, 7), (2049, 5), (2050, 7), (2052, 5), (2064, 5), (2080, 7), (2112, 7), (2176, 7), (4097, 9), (4098, 7), (4100, 9), (4104, 7), (4128, 7), (4160, 9), (4224, 7), (8193, 7), (8194, 7), (8196, 5), (8200, 7), (8208, 5), (8256, 5), (8320, 7), (16385, 5), (16386, 5), (16388, 5), (16392, 5), (16400, 5), (16416, 4), (16512, 4), (32769, 5), (32770, 5), (32772, 5), (32776, 5), (32784, 4), (32800, 5), (32832, 4)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma v2 : pin2.all (demandedRow pv3) = true := by decide +kernel
-lemma h2 : ∀ e ∈ pin2, Imp [] e.1 e.2 := demandedAll (T := pv3) v2 hv3
+lemma v2 : pin2.all (jointRow pv3 gradePin3) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma v2_sound : ∀ e ∈ pin2, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows hv3 gradePin3_sound v2
+lemma h2 : ∀ e ∈ pin2, Imp [] e.1 e.2 := fun e h => (v2_sound e h).1
+def gradePin2 : List (ℕ × ℕ) := gradePin3 ++ pin2
+lemma gradePin2_sound : ∀ e ∈ gradePin2, HasGrade 1 (gradedRow 1 e) := joinGrades gradePin3_sound (fun e h => (v2_sound e h).2)
+
 def pv2 : List (ℕ × ℕ) := pv3 ++ pin2
 lemma hv2 : ∀ e ∈ pv2, Imp [] e.1 e.2 := apI hv3 h2
 def pin1 : List (ℕ × ℕ) := [(256, 6), (512, 8), (1024, 8), (2048, 8), (4096, 10), (8192, 8), (16384, 6), (32768, 6)]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma v1 : pin1.all (demandedRow pv2) = true := by decide +kernel
-lemma h1 : ∀ e ∈ pin1, Imp [] e.1 e.2 := demandedAll (T := pv2) v1 hv2
+lemma v1 : pin1.all (jointRow pv2 gradePin2) = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma v1_sound : ∀ e ∈ pin1, Imp [] e.1 e.2 ∧ HasGrade 1 (gradedRow 1 e) :=
+  jointRows hv2 gradePin2_sound v1
+lemma h1 : ∀ e ∈ pin1, Imp [] e.1 e.2 := fun e h => (v1_sound e h).1
+def gradePin1 : List (ℕ × ℕ) := gradePin2 ++ pin1
+lemma gradePin1_sound : ∀ e ∈ gradePin1, HasGrade 1 (gradedRow 1 e) := joinGrades gradePin2_sound (fun e h => (v1_sound e h).2)
+
 def pv1 : List (ℕ × ℕ) := pv2 ++ pin1
 lemma hv1 : ∀ e ∈ pv1, Imp [] e.1 e.2 := apI hv2 h1
 def rStrong : List (ℕ × ℕ) := [(1, 12), (2, 13), (4, 12), (8, 13), (16, 12), (32, 12), (64, 13), (128, 12)]
 
 def strongPrior : List (ℕ × ℕ) := pv1.filter (fun e => e.2 ≥ 4)
 
-def floor2Bounds : List (ℕ × ℕ) := pr strongPrior 2
+def selectBits (f : ℕ → ℕ) (x : ℕ) (rows : List ℕ) : ℕ :=
+  rows.foldr (fun i acc => (if x.testBit (f i) then 2 ^ i else 0) ||| acc) 0
+
+lemma selectBits_bit (f : ℕ → ℕ) (x : ℕ) (rows : List ℕ) (j : ℕ) :
+    (selectBits f x rows).testBit j = (decide (j ∈ rows) && x.testBit (f j)) := by
+  induction rows with
+  | nil => simp [selectBits]
+  | cons i rows ih =>
+    change ((if x.testBit (f i) then 2 ^ i else 0) ||| selectBits f x rows).testBit j = _
+    rw [Nat.testBit_or, ih]
+    by_cases hj : j = i
+    · subst i
+      cases h : x.testBit (f j) <;> simp_all
+    · have hj' : i ≠ j := Ne.symm hj
+      cases h : x.testBit (f i) <;> simp_all
+
+
+lemma selectBits_op (f : ℕ → ℕ) (rows : List ℕ) (d : Bool) (a b : ℕ) :
+    selectBits f (op d a b) rows = op d (selectBits f a rows) (selectBits f b rows) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  repeat rw [selectBits_bit]
+  rw [op_bit, op_bit, selectBits_bit, selectBits_bit]
+  cases h : decide (i ∈ rows) <;> cases d <;> rfl
+
+lemma selectBits_neg (f : ℕ → ℕ) (rows : List ℕ) (m x : ℕ) :
+    selectBits f (x ^^^ m) rows = (selectBits f x rows) ^^^ (selectBits f m rows) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [selectBits_bit, Nat.testBit_xor, Nat.testBit_xor, selectBits_bit, selectBits_bit]
+  cases h : decide (i ∈ rows) <;> rfl
+
+lemma Sol.mapSelected (f : ℕ → ℕ) (rows : List ℕ) {m T q : ℕ} {S : Set ℕ}
+    (h : Sol Z0 m T q S) :
+    Sol Z0 (selectBits f m rows) (selectBits f T rows) q ((fun x => selectBits f x rows) '' S) := by
+  induction h with
+  | done h => exact .done ⟨_,h,rfl⟩
+  | un ha _ ih =>
+    refine .un ⟨_,ha,rfl⟩ ?_
+    rwa [Set.image_insert_eq, selectBits_neg] at ih
+  | @bi q S d a b ha hb _ _ ih =>
+    refine .bi (d := d) ⟨_,ha,rfl⟩ ⟨_,hb,rfl⟩ (al0 d _ _) ?_
+    rwa [Set.image_insert_eq, selectBits_op] at ih
+
+def swapSamples (i : ℕ) : ℕ := (0x178af15e2bc4002f15e2bc5788005e2bc578af1000bc5788005e2bc5788005e200172ae55cab95728005cab95728005cab9572ae5000b95728005cab95728005ca0016cad95b20016c8005acb596b2d6000b596b2d65ac0016b2d65acb58002d65ac0016b2d65ac0016b000594b296500059400163ac758eb1c002c758eb1d63ac7000b1d63ac7000b1d6380058eb1d6380058e0015dabb576aec002bb576aed5dabb000aed5dabb5760015d800576aed5d80057600157aaf000abc002a0d41a8350400541a83506a0d41001506a0d41001506a0800a83506a0800a8200000000000000000000000000000000000000000000000000000000000000000000294d29a52002784f09e13c0004f09e13c2784f00013c2784f00013c2784f09e0002780009e000269cd39a734c004d39a734e69cd300134e69cd300134e69cd39a734c000009a60025dcbb976000000000000000000000000000000000000000000000000000000000000000000000004d89b13626c000000000000000000000000000000000000000000000000000000000000000000000000000000000012da5b4b696d2d8004b09612c0004b09612c2580009612c0004b09612c0004b000178ad6000bc5728005e200178800000001788005cab1c002bb000bc572ad95acb1d5daaf5410013c2698000012c0005caa82002e5000000000005ca0013c0004d300178ae55b2b5963abb5410013c269cbb00000258000000002f15cab656b2c7576a82002784d3001360004b000000000000000000000000000000000000000000000000002f15cab656b2c7576a82002784d30000025b4b00016b2c7000b58002d6576000000005ac0015040000000178ae55acb2963abb5410014a6784d3000002580009e000269800bc572ad6594b1d5daa08009e134e5d8000012c00000000178ae55acb2963abb5410013c2698009b0002580000000000000000000000000000000000000000000000000178ae55acb2963abb5410013c2698000012da58000b1d5040058eaec00000000001638005769e000269800bc572ad658eaed57aa08009e134e5d8000012c000000000002bb0000000000000000000000000000000000000000000000000178ae55acb1d5daaf5410013c2698000012da58000a833c000000000002a0cd300000000000bc572ad658eaed504005299e134c004d80012c000000000002f15cab5963abb5410014a6784d30000025b4b0000000000009e134c000000000000000000000000000000000000000000000000000000000000bc572ad658eaed504004f09a60026c00096d2c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002f05debb1768005d6ba973ae8000b9972ae25c600170adf000b796eadc000b68002ef5aeba969ad4000b4973ae8000b9972ae25c600170adf000b796eadc000b68002ea5ceba0002e6000bc1752e75d0001732b4562ac8002b05cab89718005c2b7c002de5bab70002da000b95712e3000b84002d75d4b9d740005ccad172ae25c600170a8e51e00146adf000b796eadc000b68002845d4b9d740005ccac972ae25c600170a8f4eab7c00274000b796eadc000b68002ea5be0016f0005d4b4d73ae8000b9924ae55c4b8c002e151cb7c002de47c0011e2dd5b80016d0000000000000000000000000000000000000000000000000000000000000000000005cab756e0005d47f173ae8000b99729f65c4b8c002e14eab7c002de47cb756e0003d20016d0005d477973ae8000b99729d85c4b8c002e13a8b7c002de478b756e1e90000016d0005ceb896f800000000000000000000000000000000000000000000000000000000000000000000000ba171add5b400000000000000000000000000000000000000000000000000000000000000000000000000000000002e65c2b796e2da000ba973ae8000b9972ae25c600170adf000b796eadc000b68002f05e000177aef000bb0002ed000000002eb000b5d6b800508001752ea5d4ba9752ea5d4ba8002ea5d4000002ea000b4d698005a800000000000b48001fc000778002e75ceb9d73ae75ceb9c002e75ceb9c000005ce000000005d0ba1742e85d0ba1740005d0ba0002e8000ba000000000000000000000000000000000000000000000000005ccb99732e65ccb99730005ccb98000005ccb98002b456800158800564ac800000000ac000249000000002e55cab9572ae55cab94002e55cab94000005ca000fb0003b0001712e25c4b89712e25c4001712e25c4000002e2000000002e35c6b8d71ae35c6b8c002e35c6001718005c600000000000000000000000000000000000000000000000002e15c2b8570ae15c2b84002e15c2000002e15c20014728e000a3d478000000000028d0009d53a8003a80016fadf5beb7d6fadf5be0016fadf5be000002df000000000004e800000000000000000000000000000000000000000000000002de5bcb796f2de5bcb78002de5bc000002de5bc0011f23e000000000004788f0000000000016eadd5bab756eadd000b756eadd000b74002dd000000000005b8b716e2dc5b8b70002dc5b8b70000005b8b7000000000000f49e900000000000000000000000000000000000000000000000000000000000016d2da5b4b696d2da000b696d0005b40016d2da478000000003d2000000000000d800034000001470000000b816aeb5dab497082847c750000000220880000000000000000000bc00000004a000000005b8b5c002dd06000169800000000048005d80000000000000000000 >>> (11 * i)) &&& 2047
+
+def sharedSamples : List ℕ :=
+  (List.range (2 * I.NN)).filter fun i => (mz symmetryCode).testBit i
+
+def routeWire (pick : ℕ → ℕ) (x : ℕ) : ℕ := selectBits pick x sharedSamples
+
+def routeMatches (pick : ℕ → ℕ) (Z : ℕ) : Bool :=
+  Nat.beq (routeWire pick (mz Z)) (mz symmetryCode) &&
+  Nat.beq (routeWire pick (tz Z)) (tz symmetryCode) &&
+  (rawL []).all fun w =>
+    ((rawL []).map fun w' => w' &&& mz symmetryCode).contains (routeWire pick (w &&& mz Z))
+
+lemma routeImp {pick : ℕ → ℕ} {Z K : ℕ} (h : routeMatches pick Z = true)
+    (base : Imp [] symmetryCode K) : Imp [] Z K := by
+  simp only [routeMatches, Bool.and_eq_true, Nat.beq_eq, List.all_eq_true] at h
+  obtain ⟨⟨hm, ht⟩, hw⟩ := h
+  intro q hq hs
+  have projected := hs.mapSelected pick sharedSamples
+  change Sol Z0 (routeWire pick (mz Z)) (routeWire pick (tz Z)) q
+    (routeWire pick '' C (mz Z) (WZ [] Z)) at projected
+  rw [hm, ht] at projected
+  refine base q hq (projected.mono le_rfl ?_)
+  rintro _ ⟨x, hx, rfl⟩
+  rcases hx with hx | hx
+  · obtain ⟨w, hw', rfl⟩ := hx
+    obtain ⟨w', hw', heq⟩ := List.mem_map.mp (List.contains_iff_mem.mp (hw w hw'))
+    exact Or.inl ⟨w', hw', heq.symm⟩
+  · simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
+    rcases hx with rfl | rfl
+    · exact Or.inr (Or.inl (by simp [routeWire, selectBits]))
+    · exact Or.inr (Or.inr hm)
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2_p : pOk 2 floor2Bounds = true := by decide +kernel
+lemma routeOriginal : routeMatches id 2 = true := by decide +kernel
 
-def floor2mode0Cases : List (ℕ × ℕ) := [(0x10000000000000000, 0), (0x1000000000000000000000000000000000000000000000000000, 0), (0x1000, 0), (0x40000004000000, 0), (0x100000000000000000004000000000000010000, 0), (0x3feefbfffbfefffeffffffffeffffffbfffbfeffbfffbffbfeeffb, 0), (0x4000001000000000000100000040000000000000000000000, 0), (0x100000400000000000000000000000000000000004000000004, 0), (0x0, 1)]
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma routeSwapped : routeMatches swapSamples 8 = true := by decide +kernel
+
+def floor2Bounds : List (ℕ × ℕ) := (pr strongPrior 2).filter fun e => Nat.beq (mz symmetryCode &&& mz e.1) (mz e.1)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma floor2_p : pOk symmetryCode floor2Bounds = true := by decide +kernel
+
+def floor2mode0Cases : List (ℕ × ℕ) := [(0x1000000000000000000000000000000, 0), (0x100004000000000000000000000000000004000000000000000000, 0), (0x140000000000000000000000000000000000000000000000, 0), (0x400000000000000000000000000000000000100000000000000, 0), (0x400000000000100000000000100000000000000000000, 0), (0x4000001000000000000000000000000000000004000000000000, 0), (0x2fabfbebebfffffffffffefeffffbffffefafffefbffffffffffff, 0), (0x1000000000000000000000000040000001000000000000000000, 0), (0x0, 1)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
@@ -6275,42 +6481,42 @@ lemma floor2mode0Full : mFull floor2mode0Cases = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_0 : chk [] floor2Bounds 2 12 0 0x10000000000000000 0 = false := by decide +kernel
+lemma floor2mode0_0 : chk [] floor2Bounds symmetryCode 12 0 0x1000000000000000000000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_1 : chk [] floor2Bounds 2 12 0 0x1000000000000000000000000000000000000000000000000000 0 = false := by decide +kernel
+lemma floor2mode0_1 : chk [] floor2Bounds symmetryCode 12 0 0x100004000000000000000000000000000004000000000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_2 : chk [] floor2Bounds 2 12 0 0x1000 0 = false := by decide +kernel
+lemma floor2mode0_2 : chk [] floor2Bounds symmetryCode 12 0 0x140000000000000000000000000000000000000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_3 : chk [] floor2Bounds 2 12 0 0x40000004000000 0 = false := by decide +kernel
+lemma floor2mode0_3 : chk [] floor2Bounds symmetryCode 12 0 0x400000000000000000000000000000000000100000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_4 : chk [] floor2Bounds 2 12 0 0x100000000000000000004000000000000010000 0 = false := by decide +kernel
+lemma floor2mode0_4 : chk [] floor2Bounds symmetryCode 12 0 0x400000000000100000000000100000000000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_5 : chk [] floor2Bounds 2 12 0 0x3feefbfffbfefffeffffffffeffffffbfffbfeffbfffbffbfeeffb 0 = false := by decide +kernel
+lemma floor2mode0_5 : chk [] floor2Bounds symmetryCode 12 0 0x4000001000000000000000000000000000000004000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_6 : chk [] floor2Bounds 2 12 0 0x4000001000000000000100000040000000000000000000000 0 = false := by decide +kernel
+lemma floor2mode0_6 : chk [] floor2Bounds symmetryCode 12 0 0x2fabfbebebfffffffffffefeffffbffffefafffefbffffffffffff 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_7 : chk [] floor2Bounds 2 12 0 0x100000400000000000000000000000000000000004000000004 0 = false := by decide +kernel
+lemma floor2mode0_7 : chk [] floor2Bounds symmetryCode 12 0 0x1000000000000000000000000040000001000000000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode0_8 : chk [] floor2Bounds 2 12 0 0x0 1 = false := by decide +kernel
+lemma floor2mode0_8 : chk [] floor2Bounds symmetryCode 12 0 0x0 1 = false := by decide +kernel
 
 lemma floor2mode0Checked (p : ℕ × ℕ) (hp : p ∈ floor2mode0Cases) :
-    chk [] floor2Bounds 2 12 0 p.1 p.2 = false := by
+    chk [] floor2Bounds symmetryCode 12 0 p.1 p.2 = false := by
   simp only [floor2mode0Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact floor2mode0_0
@@ -6323,7 +6529,7 @@ lemma floor2mode0Checked (p : ℕ × ℕ) (hp : p ∈ floor2mode0Cases) :
   · exact floor2mode0_7
   · exact floor2mode0_8
 
-def floor2mode1Cases : List (ℕ × ℕ) := [(0x3feefbbffbfffffffffffbffeffffffbfffbffffbfffbffbffeffa, 0), (0x1004000000000000000400000000000000000000000000000005, 0), (0x400400000000000000100000000000000000004000001000, 0), (0x100000000000000000000000000040004000040000004000000, 0), (0x0, 1)]
+def floor2mode1Cases : List (ℕ × ℕ) := [(0x4100000000000000101000000000000000104000000000000, 0), (0x1000040000000000000000000040000001000000000000004000, 0), (0x2babfbebeffffffffffffefeffffbffffffefffefbffffffffbfff, 0), (0x144400001000000000000000000000000000000000000000000000, 0), (0x0, 1)]
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
@@ -6331,26 +6537,26 @@ lemma floor2mode1Full : mFull floor2mode1Cases = true := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode1_0 : chk [] floor2Bounds 2 12 1 0x3feefbbffbfffffffffffbffeffffffbfffbffffbfffbffbffeffa 0 = false := by decide +kernel
+lemma floor2mode1_0 : chk [] floor2Bounds symmetryCode 12 1 0x4100000000000000101000000000000000104000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode1_1 : chk [] floor2Bounds 2 12 1 0x1004000000000000000400000000000000000000000000000005 0 = false := by decide +kernel
+lemma floor2mode1_1 : chk [] floor2Bounds symmetryCode 12 1 0x1000040000000000000000000040000001000000000000004000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode1_2 : chk [] floor2Bounds 2 12 1 0x400400000000000000100000000000000000004000001000 0 = false := by decide +kernel
+lemma floor2mode1_2 : chk [] floor2Bounds symmetryCode 12 1 0x2babfbebeffffffffffffefeffffbffffffefffefbffffffffbfff 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode1_3 : chk [] floor2Bounds 2 12 1 0x100000000000000000000000000040004000040000004000000 0 = false := by decide +kernel
+lemma floor2mode1_3 : chk [] floor2Bounds symmetryCode 12 1 0x144400001000000000000000000000000000000000000000000000 0 = false := by decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2mode1_4 : chk [] floor2Bounds 2 12 1 0x0 1 = false := by decide +kernel
+lemma floor2mode1_4 : chk [] floor2Bounds symmetryCode 12 1 0x0 1 = false := by decide +kernel
 
 lemma floor2mode1Checked (p : ℕ × ℕ) (hp : p ∈ floor2mode1Cases) :
-    chk [] floor2Bounds 2 12 1 p.1 p.2 = false := by
+    chk [] floor2Bounds symmetryCode 12 1 p.1 p.2 = false := by
   simp only [floor2mode1Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl | rfl | rfl
   · exact floor2mode1_0
@@ -6362,16 +6568,16 @@ lemma floor2mode1Checked (p : ℕ × ℕ) (hp : p ∈ floor2mode1Cases) :
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma floor2Other (t : ℕ) (hsmall : t < 13) (hlarge : 2 ≤ t) :
-    chk [] floor2Bounds 2 12 t FF 1 = false := by
+    chk [] floor2Bounds symmetryCode 12 t FF 1 = false := by
   interval_cases t <;> decide +kernel
 
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma floor2 : Imp [] 2 13 := by
+lemma commonFloor : Imp [] symmetryCode 13 := by
   apply imp_of (Or.inl rfl) floor2_p (by decide)
   · intro e he
     unfold floor2Bounds pr strongPrior at he
-    exact hv1 e (List.mem_of_mem_filter (List.mem_of_mem_filter he))
+    exact hv1 e (List.mem_of_mem_filter (List.mem_of_mem_filter (List.mem_of_mem_filter he)))
   · right
     intro t ht
     by_cases zero : t = 0
@@ -6385,129 +6591,8 @@ lemma floor2 : Imp [] 2 13 := by
     obtain rfl := List.mem_singleton.mp hp
     exact floor2Other t (by omega) (by omega)
 
-def floor8Bounds : List (ℕ × ℕ) := pr strongPrior 8
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8_p : pOk 8 floor8Bounds = true := by decide +kernel
-
-def floor8mode0Cases : List (ℕ × ℕ) := [(0x1000000000000000000000000000000000000, 0), (0x40000000000000000000000000000400000000000000000000000, 0), (0x400000000000000000000000000001000000000040000000, 0), (0x1000000000000010000000000100000000, 0), (0x4001000000000000000000100000, 0), (0x2affffbffffffffefeffafffffbffebfffaeffffbffffebfeffeff, 0), (0x110000000000000000000000000000000040000000000000000000, 0), (0x100004000000000000000000040000000000100, 0), (0x0, 1)]
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0Full : mFull floor8mode0Cases = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_0 : chk [] floor8Bounds 8 12 0 0x1000000000000000000000000000000000000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_1 : chk [] floor8Bounds 8 12 0 0x40000000000000000000000000000400000000000000000000000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_2 : chk [] floor8Bounds 8 12 0 0x400000000000000000000000000001000000000040000000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_3 : chk [] floor8Bounds 8 12 0 0x1000000000000010000000000100000000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_4 : chk [] floor8Bounds 8 12 0 0x4001000000000000000000100000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_5 : chk [] floor8Bounds 8 12 0 0x2affffbffffffffefeffafffffbffebfffaeffffbffffebfeffeff 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_6 : chk [] floor8Bounds 8 12 0 0x110000000000000000000000000000000040000000000000000000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_7 : chk [] floor8Bounds 8 12 0 0x100004000000000000000000040000000000100 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode0_8 : chk [] floor8Bounds 8 12 0 0x0 1 = false := by decide +kernel
-
-lemma floor8mode0Checked (p : ℕ × ℕ) (hp : p ∈ floor8mode0Cases) :
-    chk [] floor8Bounds 8 12 0 p.1 p.2 = false := by
-  simp only [floor8mode0Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact floor8mode0_0
-  · exact floor8mode0_1
-  · exact floor8mode0_2
-  · exact floor8mode0_3
-  · exact floor8mode0_4
-  · exact floor8mode0_5
-  · exact floor8mode0_6
-  · exact floor8mode0_7
-  · exact floor8mode0_8
-
-def floor8mode1Cases : List (ℕ × ℕ) := [(0x140000400000000001000000000000000000000040000000000000, 0), (0x2bffffbffffffffffeffafffffbbfffeffbeffffbffffebfeffeff, 0), (0x1000004000010040000000000100100000, 0), (0x4000000400000001000000000040000100, 0), (0x0, 1)]
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode1Full : mFull floor8mode1Cases = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode1_0 : chk [] floor8Bounds 8 12 1 0x140000400000000001000000000000000000000040000000000000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode1_1 : chk [] floor8Bounds 8 12 1 0x2bffffbffffffffffeffafffffbbfffeffbeffffbffffebfeffeff 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode1_2 : chk [] floor8Bounds 8 12 1 0x1000004000010040000000000100100000 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode1_3 : chk [] floor8Bounds 8 12 1 0x4000000400000001000000000040000100 0 = false := by decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8mode1_4 : chk [] floor8Bounds 8 12 1 0x0 1 = false := by decide +kernel
-
-lemma floor8mode1Checked (p : ℕ × ℕ) (hp : p ∈ floor8mode1Cases) :
-    chk [] floor8Bounds 8 12 1 p.1 p.2 = false := by
-  simp only [floor8mode1Cases, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl | rfl | rfl | rfl
-  · exact floor8mode1_0
-  · exact floor8mode1_1
-  · exact floor8mode1_2
-  · exact floor8mode1_3
-  · exact floor8mode1_4
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8Other (t : ℕ) (hsmall : t < 13) (hlarge : 2 ≤ t) :
-    chk [] floor8Bounds 8 12 t FF 1 = false := by
-  interval_cases t <;> decide +kernel
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma floor8 : Imp [] 8 13 := by
-  apply imp_of (Or.inl rfl) floor8_p (by decide)
-  · intro e he
-    unfold floor8Bounds pr strongPrior at he
-    exact hv1 e (List.mem_of_mem_filter (List.mem_of_mem_filter he))
-  · right
-    intro t ht
-    by_cases zero : t = 0
-    · subst t
-      exact ⟨floor8mode0Cases, floor8mode0Full, floor8mode0Checked⟩
-    by_cases one : t = 1
-    · subst t
-      exact ⟨floor8mode1Cases, floor8mode1Full, floor8mode1Checked⟩
-    refine ⟨[(FF,1)], ffull, ?_⟩
-    intro p hp
-    obtain rfl := List.mem_singleton.mp hp
-    exact floor8Other t (by omega) (by omega)
+lemma floor2 : Imp [] 2 13 := routeImp routeOriginal commonFloor
+lemma floor8 : Imp [] 8 13 := routeImp routeSwapped commonFloor
 
 def floor64Bounds : List (ℕ × ℕ) := pr strongPrior 64
 
@@ -6757,31 +6842,6 @@ theorem bridge_not (gates : List Gate) (o : ℕ) (hD : FanInTwo ⟨gates, o⟩) 
   exact ex_sol_not (mz 0) gates init (C (mz 0) (WZ [] 0)) hinit_mem (Or.inr (Set.mem_insert _ _)) (Or.inr (Set.mem_insert_of_mem _ rfl)) hD hu hnot ⟨o, hout⟩
 
 
-def grade5 : List (ℕ × ℕ) := r5
-def grade4 : List (ℕ × ℕ) := grade5 ++ r4
-def grade3 : List (ℕ × ℕ) := grade4 ++ r3
-def grade2 : List (ℕ × ℕ) := grade3 ++ r2
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma grade5_sound : ∀ e ∈ grade5, HasGrade 1 (gradedRow 1 e) :=
-  addGrades (before := []) i5 (by simp) (by decide +kernel)
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma grade4_sound : ∀ e ∈ grade4, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades grade5_sound (addGrades i4 grade5_sound (by decide +kernel))
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma grade3_sound : ∀ e ∈ grade3, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades grade4_sound (addGrades i3 grade4_sound (by decide +kernel))
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma grade2_sound : ∀ e ∈ grade2, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades grade3_sound (addGrades i2 grade3_sound (by decide +kernel))
-
 lemma gradeRow_one (e : ℕ × ℕ) : gradedRow 1 e = e := by cases e <;> simp [gradedRow]
 
 def pinFloors : List (ℕ × ℕ) := pin4 ++ pin3 ++ pin2 ++ pin1
@@ -6789,34 +6849,6 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma pinFloors_sound : ∀ e ∈ pinFloors, Imp [] e.1 e.2 := apI (apI (apI h4 h3) h2) h1
 
-
-def gradePin4 : List (ℕ × ℕ) := grade2 ++ pin4
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma gradePin4_sound : ∀ e ∈ gradePin4, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades grade2_sound (addGrades h4 grade2_sound (by decide +kernel))
-
-def gradePin3 : List (ℕ × ℕ) := gradePin4 ++ pin3
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma gradePin3_sound : ∀ e ∈ gradePin3, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades gradePin4_sound (addGrades h3 gradePin4_sound (by decide +kernel))
-
-def gradePin2 : List (ℕ × ℕ) := gradePin3 ++ pin2
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma gradePin2_sound : ∀ e ∈ gradePin2, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades gradePin3_sound (addGrades h2 gradePin3_sound (by decide +kernel))
-
-def gradePin1 : List (ℕ × ℕ) := gradePin2 ++ pin1
-
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma gradePin1_sound : ∀ e ∈ gradePin1, HasGrade 1 (gradedRow 1 e) :=
-  joinGrades gradePin2_sound (addGrades h1 gradePin2_sound (by decide +kernel))
 
 def singletonPrior : List (ℕ × ℕ) := gradePin1
 lemma singletonPrior_sound : ∀ e ∈ singletonPrior, HasGrade 1 (gradedRow 1 e) := gradePin1_sound
