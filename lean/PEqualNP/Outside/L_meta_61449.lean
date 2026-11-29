@@ -1232,39 +1232,148 @@ end PEqualNP.Outside.L_meta_61449_aux
 
 namespace PEqualNP.Outside.L_meta_61449_aux
 
-set_option maxRecDepth 18000 in
-theorem noSevenIfCovered
-    (checked : ∀ r∈rowCandidates, ∀ c∈colCandidates,
+open Finset
+
+abbrev GridMove := (Fin 5 → Fin 5) × (Fin 5 → Fin 5)
+
+def moves : List GridMove := [(![0,1,2,3,4],![0,1,2,3,4]), (![0,2,1,3,4],![0,1,3,2,4])]
+def rowReps : List (List ℕ) := [[2, 12, 20, 25], [2, 12, 22, 25], [2, 14, 20, 25], [3, 12, 21, 26], [3, 12, 22, 25], [3, 13, 20, 26], [3, 13, 22, 24], [3, 14, 20, 25], [3, 14, 21, 24], [6, 9, 18, 28], [6, 9, 19, 28], [6, 10, 17, 28], [6, 10, 20, 25], [6, 11, 17, 28], [6, 11, 21, 24], [7, 9, 18, 28], [7, 10, 17, 28], [7, 10, 20, 25], [9, 14, 18, 20], [9, 14, 18, 21], [10, 12, 17, 22], [10, 12, 22, 25], [10, 13, 17, 22], [10, 13, 19, 20], [10, 13, 22, 25], [11, 13, 22, 24], [14, 18, 20, 25], [14, 18, 21, 25], [14, 19, 21, 24], [14, 22, 27, 29]]
+
+def moveValid (m : GridMove) : Prop :=
+  Function.Bijective m.1 ∧ Function.Bijective m.2 ∧
+  ∀ p : Cell, (m.1 p.1,m.2 p.2)∈target ↔ p∈target
+
+instance (m : GridMove) : Decidable (moveValid m) := by
+  unfold moveValid Function.Bijective Function.Injective Function.Surjective target table
+  infer_instance
+
+lemma all_moves : moves.all (fun m => decide (moveValid m))=true := by decide +kernel
+
+noncomputable def gridEquiv (m : GridMove) (ok : moveValid m) : Cell ≃ Cell :=
+  (Equiv.ofBijective m.1 ok.1).prodCongr (Equiv.ofBijective m.2 ok.2.1)
+
+def movedWord (s : Fin 5 → Fin 5) (w : ℕ) : ℕ :=
+  sectionWord (fun i => w.testBit (s i).val)
+
+def movedFamily (s : Fin 5 → Fin 5) (xs : List ℕ) : List ℕ :=
+  (xs.map (movedWord s)).insertionSort (·≤·)
+
+lemma transport_mem {s : Fin 5 → Fin 5} {xs : List ℕ} {w : ℕ} (h : w∈xs) :
+    movedWord s w ∈ movedFamily s xs :=
+  (List.mem_insertionSort _).mpr (List.mem_map.mpr ⟨w,h,rfl⟩)
+
+lemma transport_length (s : Fin 5 → Fin 5) (xs : List ℕ) : (movedFamily s xs).length=xs.length := by
+  simp [movedFamily]
+
+lemma cover_row_moves : rowCandidates.all (fun r =>
+    moves.any (fun m => rowReps.contains (movedFamily m.1 r)))=true := by decide +kernel
+
+lemma cover_col_moves : moves.all (fun m =>
+    colCandidates.all (fun c => colCandidates.contains (movedFamily m.2 c)))=true := by decide +kernel
+
+def preimageEmbedding (e : Cell ≃ Cell) : Set Cell ↪ Set Cell :=
+  ⟨Set.preimage e,by
+    intro a b h
+    ext p
+    obtain ⟨q,rfl⟩ := e.surjective p
+    show q ∈ e ⁻¹' a ↔ q∈e ⁻¹' b
+    rw [h]⟩
+
+def Formula.relabel (e : Cell ≃ Cell) : Formula Cell → Formula Cell
+  | .atom s => .atom (e ⁻¹' s)
+  | .join v a b => .join v (a.relabel e) (b.relabel e)
+
+lemma Formula.relabel_value (e : Cell ≃ Cell) (f : Formula Cell) :
+    (f.relabel e).value = e ⁻¹' f.value := by
+  induction f with
+  | atom => rfl
+  | join b l r li ri => simp only [Formula.relabel,Formula.value,li,ri]; cases b <;> rfl
+
+lemma Formula.relabel_inputs (e : Cell ≃ Cell) (f : Formula Cell) :
+    (f.relabel e).inputs = f.inputs.map (preimageEmbedding e) := by
+  classical
+  induction f with
+  | atom s => rfl
+  | join b l r li ri => simp [Formula.relabel,Formula.inputs,li,ri,Finset.map_union]
+
+lemma Formula.relabel_once (e : Cell ≃ Cell) {f : Formula Cell} (h : f.Once) :
+    (f.relabel e).Once := by
+  induction f with
+  | atom => trivial
+  | join b l r li ri =>
+    obtain ⟨a,bh,d⟩ := h
+    exact ⟨li a,ri bh,by
+      rw [Formula.relabel_inputs,Formula.relabel_inputs]
+      exact (Finset.disjoint_map _).mpr d⟩
+
+lemma preimage_row {m : GridMove} (mv : moveValid m) (w : ℕ) :
+    gridEquiv m mv ⁻¹' rowWord w = rowWord (movedWord m.1 w) := by
+  ext p
+  change w.testBit (m.1 p.1).val=true ↔ (movedWord m.1 w).testBit p.1.val=true
+  rw [movedWord,sectionWord_bit]
+
+lemma preimage_col {m : GridMove} (mv : moveValid m) (w : ℕ) :
+    gridEquiv m mv ⁻¹' colWord w = colWord (movedWord m.2 w) := by
+  ext p
+  change w.testBit (m.2 p.2).val=true ↔ (movedWord m.2 w).testBit p.2.val=true
+  rw [movedWord,sectionWord_bit]
+
+lemma basis_transported {m : GridMove} {mv : moveValid m} (r c : List ℕ)
+    (rn : r.length=4) (cn : c.length=4) (j : Fin 8) :
+    ∃ i : Fin 8, indexedStrip (movedFamily m.1 r) (movedFamily m.2 c) i =
+      gridEquiv m mv ⁻¹' indexedStrip r c j := by
+  by_cases side : j.val<4
+  · have lt : j.val<r.length := rn.symm ▸ side
+    have hm : r.getD j.val 0 ∈ r := by rw [List.getD_eq_getElem _ _ lt]; exact List.getElem_mem lt
+    simp only [indexedStrip,side,ite_true]
+    rw [preimage_row mv]
+    exact rowIndexed _ _ (by rw [transport_length,rn]) (transport_mem hm)
+  · have lt : j.val-4<c.length := by rw [cn]; have := j.isLt; omega
+    have hm : c.getD (j.val-4) 0 ∈ c := by rw [List.getD_eq_getElem _ _ lt]; exact List.getElem_mem lt
+    simp only [indexedStrip,side,ite_false]
+    rw [preimage_col mv]
+    exact colIndexed _ _ (by rw [transport_length,cn]) (transport_mem hm)
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma reduced_certificates
+    (checked : ∀ r∈rowReps, ∀ c∈colCandidates,
       ∃ code : Codes, encodes (indexedStrip r c) code ∧
-        possible 3 code 255 targetWord 2512702 = false) :
+        possible 3 code 255 targetWord 2512702=false) :
     ¬ ∃ gs : List (Gate Cell), gs.length ≤ 7 ∧ target ∈ gs.foldl step oneSided := by
-  rintro ⟨gs,len,mem⟩
-  obtain ⟨f,value,once,card,raw⟩ := tight_formula target rContrast cContrast rowContra colContra gs len mem
-  have mono := f.respects
-  rw [value] at mono
-  obtain ⟨layout⟩ := normalization f.inputs card raw mono
-  let basis := indexedStrip layout.r layout.c
-  have covers : based basis f := layout.covered
-  obtain ⟨unique,all⟩ := checkedBasis basis f card covers
-  obtain ⟨code,coding,exclusion⟩ := checked layout.r (inRows _ layout.rows) layout.c (inCols _ layout.cols)
-  have existsCode := possible_sound 3 basis unique code coding f targetWord 2512702 covers once (targetFit f value)
-  rw [all,exclusion] at existsCode
-  contradiction
-
-end PEqualNP.Outside.L_meta_61449_aux
-
-namespace PEqualNP.Outside.L_meta_61449_aux
-
-theorem noSevenFromNumerical
-    (safe : ∀ r∈rowsByte, ∀ c∈colsByte, possible 3 (byteFrom r c) 255 targetWord 2512702=false) :
-    ¬ ∃ gs : List (Gate Cell), gs.length ≤ 7 ∧ target ∈ gs.foldl step oneSided := by
-  apply noSevenIfCovered
-  intro r hm c hn
-  rw [←row_fst] at hm
-  rw [←col_fst] at hn
-  obtain ⟨a,aIn,rfl⟩ := List.mem_map.mp hm
-  obtain ⟨b,bIn,rfl⟩ := List.mem_map.mp hn
-  exact ⟨byteFrom a b,encodedFrom a b (row_codes a aIn) (col_codes b bIn),safe a aIn b bIn⟩
+  classical
+  rintro ⟨gs,size,made⟩
+  obtain ⟨f,fv,once,fc,fraw⟩ := tight_formula target rContrast cContrast rowContra colContra gs size made
+  have monotonic := f.respects
+  rw [fv] at monotonic
+  obtain ⟨config⟩ := normalization f.inputs fc fraw monotonic
+  have row := inRows config.r config.rows
+  have col := inCols config.c config.cols
+  obtain ⟨m,hm,reached⟩ := List.any_eq_true.mp (List.all_eq_true.mp cover_row_moves _ row)
+  have row' := List.contains_iff_mem.mp reached
+  have col' := List.contains_iff_mem.mp (List.all_eq_true.mp
+    (List.all_eq_true.mp cover_col_moves _ hm) _ col)
+  let e := gridEquiv m (of_decide_eq_true (List.all_eq_true.mp all_moves _ hm))
+  let f' := f.relabel e
+  let r := movedFamily m.1 config.r
+  let c := movedFamily m.2 config.c
+  have size' : f'.inputs.card=8 := by rw [Formula.relabel_inputs,Finset.card_map,fc]
+  have value' : f'.value=target := by
+    rw [Formula.relabel_value,fv]
+    ext p
+    exact (of_decide_eq_true (List.all_eq_true.mp all_moves _ hm) : moveValid m).2.2 p
+  have cover : based (indexedStrip r c) f' := by
+    intro w hw
+    rw [Formula.relabel_inputs] at hw
+    obtain ⟨v,hv,rfl⟩ := Finset.mem_map.mp hw
+    obtain ⟨j,rfl⟩ := config.covered v hv
+    exact basis_transported _ _ config.rowsLen config.colsLen j
+  obtain ⟨inj,mask⟩ := checkedBasis _ f' size' cover
+  obtain ⟨code,coding,exclusion⟩ := checked r row' c col'
+  have allowed := possible_sound 3 _ inj code coding f' targetWord 2512702
+    cover (Formula.relabel_once e once) (targetFit f' value')
+  rw [mask] at allowed
+  exact Bool.noConfusion (exclusion.symm.trans allowed)
 
 end PEqualNP.Outside.L_meta_61449_aux
 
@@ -1278,12 +1387,76 @@ def splitMask (side : Bool) (d : ℕ) : ℕ :=
     if d.testBit i.val then w &&& (if side then oneMask i else fullMasks ^^^ oneMask i) else w)
     fullMasks
 
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
+lemma oneMask_bit : ∀ (i : Fin 8) (a : Fin 256),
+    (oneMask i).testBit a.val = a.val.testBit i.val := by decide +kernel
+
+lemma fullMasks_bit : ∀ a : Fin 256, fullMasks.testBit a.val = true := by decide +kernel
+
+lemma byte_bit : ∀ i : Fin 8, (255 : ℕ).testBit i.val = true := by decide +kernel
+
+lemma and_mask_zero (d m : ℕ) (short : d<256) :
+    (List.finRange 8).all (fun i => !(d.testBit i.val && m.testBit i.val)) =
+      Nat.beq (d &&& m) 0 := by
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro allBits
+    have h : d &&& m = 0 := by
+      apply Nat.eq_of_testBit_eq
+      intro j
+      rw [Nat.testBit_and,Nat.zero_testBit]
+      by_cases shortBit : j<8
+      · let i : Fin 8 := ⟨j,shortBit⟩
+        have bit := List.all_eq_true.mp allBits i (List.mem_finRange _)
+        simpa only [Bool.not_eq_true'] using bit
+      · have hb : d.testBit j = false := Nat.testBit_lt_two_pow
+          (short.trans_le (Nat.pow_le_pow_right (by decide : (0:ℕ)<2) (by omega : 8≤j)))
+        simp [hb]
+    simp [h]
+  · intro zero
+    apply List.all_eq_true.mpr
+    intro i _
+    have h := congrArg (fun n : ℕ => n.testBit i.val) (Nat.eq_of_beq_eq_true zero)
+    simpa only [Nat.testBit_and,Nat.zero_testBit,Bool.not_eq_true'] using h
+
+lemma splitMask_fold (side : Bool) (d : ℕ) (a : Fin 256) :
+    (splitMask side d).testBit a.val = (List.finRange 8).all
+      (fun i => !(d.testBit i.val && (if side then 255 ^^^ a.val else a.val).testBit i.val)) := by
+  unfold splitMask
+  generalize List.finRange 8 = l
+  induction l with
+  | nil => exact fullMasks_bit a
+  | cons i rest ih =>
+    cases hb : d.testBit i.val <;> cases side <;>
+      simp [hb,Nat.testBit_and,Nat.testBit_xor,oneMask_bit,fullMasks_bit,byte_bit,Bool.and_comm] at ih ⊢ <;> rw [ih]
+
 lemma splitMask_bit : ∀ d a : Fin 256,
     (splitMask false d.val).testBit a.val = Nat.beq (d.val &&& a.val) 0 ∧
     (splitMask true d.val).testBit a.val = Nat.beq (d.val &&& (255 ^^^ a.val)) 0 := by
-  decide +kernel
+  intro d a
+  exact ⟨(splitMask_fold false d.val a).trans (and_mask_zero _ _ d.isLt),
+    (splitMask_fold true d.val a).trans (and_mask_zero _ _ d.isLt)⟩
+
+end PEqualNP.Outside.L_meta_61449_aux
+
+namespace PEqualNP.Outside.L_meta_61449_aux
+
+def lowerTable (side : Bool) : ℕ := if side then 0x8000c000a000f0008800cc00aa00ff008080c0c0a0a0f0f08888ccccaaaaffff else 0x100030005000f00110033005500ff0101030305050f0f111133335555ffff
+def upperTable (side : Bool) : ℕ := if side then 0xffff000000000000000000000000000000000000000000000000000000000000ffffffff00000000000000000000000000000000000000000000000000000000ffff0000ffff0000000000000000000000000000000000000000000000000000ffffffffffffffff000000000000000000000000000000000000000000000000ffff000000000000ffff00000000000000000000000000000000000000000000ffffffff00000000ffffffff0000000000000000000000000000000000000000ffff0000ffff0000ffff0000ffff000000000000000000000000000000000000ffffffffffffffffffffffffffffffff00000000000000000000000000000000ffff0000000000000000000000000000ffff0000000000000000000000000000ffffffff000000000000000000000000ffffffff000000000000000000000000ffff0000ffff00000000000000000000ffff0000ffff00000000000000000000ffffffffffffffff0000000000000000ffffffffffffffff0000000000000000ffff000000000000ffff000000000000ffff000000000000ffff000000000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff else 0xffff00000000000000000000000000000000000000000000000000000000ffffffff0000000000000000000000000000000000000000000000000000ffff0000ffff000000000000000000000000000000000000000000000000ffffffffffffffff00000000000000000000000000000000000000000000ffff000000000000ffff0000000000000000000000000000000000000000ffffffff00000000ffffffff000000000000000000000000000000000000ffff0000ffff0000ffff0000ffff00000000000000000000000000000000ffffffffffffffffffffffffffffffff0000000000000000000000000000ffff0000000000000000000000000000ffff000000000000000000000000ffffffff000000000000000000000000ffffffff00000000000000000000ffff0000ffff00000000000000000000ffff0000ffff0000000000000000ffffffffffffffff0000000000000000ffffffffffffffff000000000000ffff000000000000ffff000000000000ffff000000000000ffff00000000ffffffff00000000ffffffff00000000ffffffff00000000ffffffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffff0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+
+def fastSplitMask (side : Bool) (d : ℕ) : ℕ :=
+  let low := (lowerTable side >>> (16*(d &&& 15))) &&& 65535
+  let repeatedByte := 0x1000100010001000100010001000100010001000100010001000100010001
+  let high := (upperTable side >>> (256*(d >>> 4))) &&& fullMasks
+  (low*repeatedByte) &&& high
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma fastSplit_eq : ∀ (d : Fin 256) (side : Bool),
+    fastSplitMask side d.val = splitMask side d.val := by decide +kernel
+
+end PEqualNP.Outside.L_meta_61449_aux
+
+namespace PEqualNP.Outside.L_meta_61449_aux
 
 def differences (code : Codes) (p q : Fin 25) : ℕ := code p &&& (code q ^^^ 255)
 
@@ -1315,9 +1488,15 @@ def evaluateNat {α : Type} (n : ℕ) (k : ℕ → α) : α :=
 lemma evaluateNat_eq {α : Type} (n : ℕ) (k : ℕ → α) : evaluateNat n k = k n := by
   cases n <;> rfl
 
-end PEqualNP.Outside.L_meta_61449_aux
-
-namespace PEqualNP.Outside.L_meta_61449_aux
+lemma fast_split_bit {code : Codes} (short : ∀ p, code p < 256) (side : Bool)
+    {a : ℕ} (bd : a<256) (p q : Fin 25) :
+    (fastSplitMask side (differences code p q)).testBit a =
+      projLE code (if side then 255 ^^^ a else a) p q := by
+  have lt : differences code p q < 256 := by
+    unfold differences
+    exact Nat.and_le_left.trans_lt (short p)
+  rw [fastSplit_eq ⟨differences code p q,lt⟩ side]
+  exact split_bit short side bd p q
 
 def witnessCell (offset : ℕ) (entry : ℕ) : Fin 25 :=
   Fin.ofNat 25 (entry / offset % 32)
@@ -1329,8 +1508,8 @@ def witnessMask (code : Codes) (meet : Bool) (yes no : ℕ) (entry : ℕ) : ℕ 
   let outer := if meet then no else yes
   let inner := if meet then yes else no
   if outer.testBit p.val && inner.testBit q.val && inner.testBit r.val then
-    splitMask false (if meet then differences code q p else differences code p q) &&&
-    splitMask true (if meet then differences code r p else differences code p r)
+    fastSplitMask false (if meet then differences code q p else differences code p q) &&&
+    fastSplitMask true (if meet then differences code r p else differences code p r)
   else 0
 
 def certified (code : Codes) (meet : Bool) (yes no : ℕ) (entries : List ℕ) : ℕ :=
@@ -1349,7 +1528,7 @@ lemma witness_sound {code : Codes} (short : ∀ p, code p<256) (meet : Bool)
     next bits =>
       rw [Bool.and_eq_true, Bool.and_eq_true] at bits
       simp only [Bool.false_eq_true,ite_false,ite_true,Nat.testBit_and,
-        split_bit short false ha,split_bit short true ha] at h ⊢
+        fast_split_bit short false ha,fast_split_bit short true ha] at h ⊢
       rw [Bool.and_eq_true] at h
       unfold joinBlocked forcedDown
       exact List.any_eq_true.mpr ⟨p,List.mem_finRange _,by
@@ -1362,7 +1541,7 @@ lemma witness_sound {code : Codes} (short : ∀ p, code p<256) (meet : Bool)
     next bits =>
       rw [Bool.and_eq_true, Bool.and_eq_true] at bits
       simp only [Bool.false_eq_true,ite_false,ite_true,Nat.testBit_and,
-        split_bit short false ha,split_bit short true ha] at h ⊢
+        fast_split_bit short false ha,fast_split_bit short true ha] at h ⊢
       rw [Bool.and_eq_true] at h
       unfold meetBlocked forcedUp
       exact List.any_eq_true.mpr ⟨p,List.mem_finRange _,by
@@ -1517,6 +1696,40 @@ lemma testRow_sound (r : EncodedFamily) (hr : r ∈ rowsByte) (entries : List Ce
       (decodeWitnesses entry.2.1) (decodeWitnesses entry.2.2) = false := by
     simpa only [Bool.not_eq_true'] using List.all_eq_true.mp tests entry he
   exact sparse_safe 2 (byte_short r entry.1 (row_codes r hr) (col_codes entry.1 hc)) _ _ _ _ closed
+
+def rowsRepsByte : List EncodedFamily := [([2, 12, 20, 25], [8, 1, 6, 10, 12]),
+  ([2, 12, 22, 25], [8, 5, 6, 10, 12]),
+  ([2, 14, 20, 25], [8, 3, 6, 10, 12]),
+  ([3, 12, 21, 26], [5, 9, 6, 10, 12]),
+  ([3, 12, 22, 25], [9, 5, 6, 10, 12]),
+  ([3, 13, 20, 26], [3, 9, 6, 10, 12]),
+  ([3, 13, 22, 24], [3, 5, 6, 10, 12]),
+  ([3, 14, 20, 25], [9, 3, 6, 10, 12]),
+  ([3, 14, 21, 24], [5, 3, 6, 10, 12]),
+  ([6, 9, 18, 28], [2, 5, 9, 10, 12]),
+  ([6, 9, 19, 28], [6, 5, 9, 10, 12]),
+  ([6, 10, 17, 28], [4, 3, 9, 10, 12]),
+  ([6, 10, 20, 25], [8, 3, 5, 10, 12]),
+  ([6, 11, 17, 28], [6, 3, 9, 10, 12]),
+  ([6, 11, 21, 24], [6, 3, 5, 10, 12]),
+  ([7, 9, 18, 28], [3, 5, 9, 10, 12]),
+  ([7, 10, 17, 28], [5, 3, 9, 10, 12]),
+  ([7, 10, 20, 25], [9, 3, 5, 10, 12]),
+  ([9, 14, 18, 20], [1, 6, 10, 3, 12]),
+  ([9, 14, 18, 21], [9, 6, 10, 3, 12]),
+  ([10, 12, 17, 22], [4, 9, 10, 3, 12]),
+  ([10, 12, 22, 25], [8, 5, 6, 11, 12]),
+  ([10, 13, 17, 22], [6, 9, 10, 3, 12]),
+  ([10, 13, 19, 20], [6, 5, 10, 3, 12]),
+  ([10, 13, 22, 25], [10, 5, 6, 11, 12]),
+  ([11, 13, 22, 24], [3, 5, 6, 11, 12]),
+  ([14, 18, 20, 25], [8, 3, 5, 9, 14]),
+  ([14, 18, 21, 25], [12, 3, 5, 9, 14]),
+  ([14, 19, 21, 24], [6, 3, 5, 9, 14]),
+  ([14, 22, 27, 29], [12, 7, 11, 13, 14])]
+
+lemma repRow_fst : rowsRepsByte.map Prod.fst = rowReps := by decide +kernel
+lemma repRow_mem : ∀ r∈rowsRepsByte, r∈rowsByte := by decide +kernel
 
 def rowPass (r : EncodedFamily) : Prop := ∃ entries, testRow r entries = true
 
@@ -1891,376 +2104,7 @@ lemma rowPass8 : rowPass ([3, 14, 21, 24], [5, 3, 6, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass9 : rowPass ([4, 10, 18, 25], [8, 6, 1, 10, 12]) := by
-  refine ⟨[(0x16a0ac2a3c4a72c4e829ca8354a62d4c8298a8014200940208022e, 0x117320d729c0501ca6014061dda36dc56008160c0010402b0040be),
-      (0x16a0ac2a3c507444e941d09354a62d4c9298a9014200940308023e, 0x127324c7434e83b4a6014061b40303456689b60c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e929ca9354a62d4c8298a8014200940208022e, 0x107320c729c0501ca6014061b40303456008160c0010402b0040be),
-      (0x1aa1b46a5a82b0a8f129cb1354a62d4c9298a9014200940208022e, 0x14d0280d434e83b4a6014061b40303456008160c0010402b0040be),
-      (0x16a0ac2a3c507444e941d09354a62d4c8298a8014200940308023e, 0x117320d741cc831ca6014061b40303456689b60c0010402b0040be),
-      (0x1ac1b46c5a82b0a8f129cb1354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835ca6014061dda36dc56008160c0010402b0040be),
-      (0x1ac1b46c5a82b0a8f129cb13a0a72a0d5298b5320a62a00520085e, 0x18d3b0ed45cc835d07320c72980501893010131dda36dc3058570e),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c8298a8014200940208022e, 0x117320d729c0501ca6014061dda36dc56008160c0010402b0040be),
-      (0x16c0ac2c3c4a72c4e929ca935506454c941909014401140310043e, 0x127324c7434c8334a7014071b4030343758577158020583058570e),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c9298a9014200940208022e, 0x107320c729c0501ca6014061dc0305c56008160c0010402b0040be),
-      (0x1aa1b46a5a82b0a8f129cb1354a62d4c9298a9014200940208022e, 0x14d0280d434c8334a6014061dc0305c56008160c0010402b0040be),
-      (0x16c0ac2c3c4a72c4e829ca835506454c941909014401140310043e, 0x117320d741cc831ca7014071b4030343758577158020583058570e),
-      (0x1ac1b46c5a82b0a8f129cb1354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835ca6014061dda36dc56008160c0010402b0040be),
-      (0x1ac1b46c5a82b0a8f129cb13a0a72a0d5298b5320a62a00520085e, 0x18d3b0ed45cc835d07320c72980501893010131dda36dc3058570e),
-      (0x1aa1b46a5b02b0b16a0ac2a3c507444d5298b5014200940308023e, 0x14d0280d434e83b4a6014061b40303456689b60c0010402b0040be),
-      (0x1ae1b46e5b82b0b96c0ac2c3c4a72c4d541915014401140310043e, 0x14d0280d434c8334a7014071b4030343758577158020583058570e),
-      (0x26524c85844300c56c0ac2c3c4a72c4d541915014401140410044e, 0x14d0280d434c8334a70140724c0404c3858578158020583058570e),
-      (0x1aa1b46a5b02b0b16a0ac2a3c507444d5298b5014200940408024e, 0x14d0280d434c8334a60140624c0404c5698a760c0010402b0040be),
-      (0x1aa1b46a5b02b0b16a0ac2a3c507444d5298b5014200940408024e, 0x14d0280d434c8334a60140624c0404c5698a760c0010402b0040be),
-      (0x1aa1b46a5b02b0b16a0ac2a3c4a72c4d5298b5014200940208022e, 0x14d0280d434c8334a6014061dc0305c56008160c0010402b0040be),
-      (0x1ae1b46e5b82b0b96c0ac2c3c4a72c4d541915014401140410044e, 0x14d0280d434c8334a70140724c0404c3858578158020583058570e),
-      (0x1aa1b46a5b02b0b16a0ac2a3c4a72c4d5298b5014200940208022e, 0x14d0280d434e83b4a6014061b40303456008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c9298a9014200940308023e, 0x1173a0f729c0501ca6014061b40303456008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e929ca9354a62d4c8298a8014200940308023e, 0x117320d729c0501ca6014061b40303456008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c8298a8014200940408024e, 0x117320d729c0501ca60140624c0404c56008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c8298a8014200940408024e, 0x117320d729c0501ca60140624c0404c56008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e929ca9354a62d4c8298a8014200940308023e, 0x117320d729c0501ca6014061b40303456008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c8298a8014200940408024e, 0x117320d729c0501ca60140624c0404c56008160c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c9298a9014200940308023e, 0x1173a0f729c0501ca6014061b40303456008160c0010402b0040be),
-      (0x16c0ac2c3c4a72c4e829ca835506454c941909014401140310043e, 0x117320d741cc831ca7014071b4030343758577158020583058570e),
-      (0x16a0ac2a3c507444e941d09354a62d4c8298a8014200940308023e, 0x117320d741cc831ca6014061b40303456689b60c0010402b0040be),
-      (0x16a0ac2a3c4a72c404180643a0a72a0d5298b5320a62a00520085e, 0x117320d71b40303507320c72980501893010131dda36dc3058570e),
-      (0x16c0ac2c3c4a72c4e929ca935506454c941909014401140410044e, 0x127324c7434c8334a70140724c0404c3858578158020583058570e),
-      (0x16a0ac2a3c4a72c4e929ca9354a62d4c8298a8014200940208022e, 0x107320c729c0501ca6014061b40303456008160c0010402b0040be),
-      (0x16a0ac2a3c507444e941d09354a62d4c9298a9014200940408024e, 0x127324c7434c8334a60140624c0404c5698a760c0010402b0040be),
-      (0x16a0ac2a3c4a72c4e829ca8354a62d4c9298a9014200940208022e, 0x107320c729c0501ca6014061dc0305c56008160c0010402b0040be)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass10 : rowPass ([4, 10, 22, 25], [8, 6, 5, 10, 12]) := by
-  refine ⟨[(0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940208022e, 0x117320d7434c8334a701407298050187798e77158020583000410e),
-      (0x17552d553c507444e941d09354a62d4c9298a9014200940308023e, 0x133324d349cc931d0d3a0ed298050187700c1715a629d83000410e),
-      (0x17552d553c4a72c4e929ca9354a62d4c8298a8014200940208022e, 0x10d320cd41cc831ca701407298050189899278158020583000410e),
-      (0x1aa4350a5d54b554f129cb1354a62d4c9298a9014200940208022e, 0x14d0280d4ccc934d0d3a0ed298050189899278158020583000410e),
-      (0x17552d553c507444e941d09354a62d4c8298a8014200940308023e, 0x117320d7434c833507320c7298050187700c1715a629d83000410e),
-      (0x1ac4350c5d54b554f129cb1354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835d0d320cd298050187798e77158020583000410e),
-      (0x1ac4350c5d54b554f129cb13a0a72a0d5298b5320a62a00520085e, 0x18d3b0ed45cc835d0d320cd41cc831ca60140615a028589301013e),
-      (0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940208022e, 0x117320d7434c8334a701407298050189801018158020583000410e),
-      (0x17562d953c4a72c4e929ca935506454c941909014401140310043e, 0x133324d349cc931d0d320cd29c0501c7700c170de0185c5600816e),
-      (0x17552d553c4a72c4e829ca8354a62d4c9298a9014200940208022e, 0x10d320cd41cc831ca701407298050187700c17158020583000410e),
-      (0x1aa4350a5d54b554f129cb1354a62d4c9298a9014200940208022e, 0x14d0280d4ccc934d0d320cd298050187700c17158020583000410e),
-      (0x17562d953c4a72c4e829ca835506454c941909014401140310043e, 0x117320d7434c833507320c729c0501c7700c170de0185c5600816e),
-      (0x1ac4350c5d54b554f129cb1354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835d0d320cd298050189801018158020583000410e),
-      (0x1ac4350c5d54b554f129cb13a0a72a0d5298b5320a62a00520085e, 0x18d3b0ed45cc835d0d320cd41cc831ca601406260040609301013e),
-      (0x1aa4350a5d54b5556c52d4c3c507444d5298b5014200940308023e, 0x1963b0f65340a0350d3a0ed2980501898010181dc0305c3000410e),
-      (0x1ae4350e5d58b6556e62d8e3c4a72c4d541915014401140310043e, 0x18b3b0eb5340a0350d320cd29c0501c7700c170de0185c5600816e),
-      (0x26524c85844300c57562d953c4a72c4d541915014401140410044e, 0x18b3b0eb5340a0350d320cd29c0501c93010130e2018605600816e),
-      (0x1aa4350a5d54b5556c52d4c3c507444d5298b5014200940408024e, 0x1963b0f65340a0350d320cd29805018930101315a629d83000410e),
-      (0x1aa4350a5d54b5556c52d4c3c507444d5298b5014200940408024e, 0x1963b0f65340a0350d320cd29805018930101315a629d83000410e),
-      (0x1aa4350a5d54b5556c52d4c3c4a72c4d5298b5014200940208022e, 0x1963b0f65340a0350d320cd298050187700c17158020583000410e),
-      (0x1ae4350e5d58b6556e62d8e3c4a72c4d541915014401140410044e, 0x18b3b0eb5340a0350d320cd29c0501c93010130e2018605600816e),
-      (0x1aa4350a5d54b5556c52d4c3c4a72c4d5298b5014200940208022e, 0x18d3b0ed5340a0350d3a0ed298050189801018158020583000410e),
-      (0x17552d553c4a72c4e829ca8354a62d4c9298a9014200940308023e, 0x1173a0f7434e83b4a701407298050187700c17158020583000410e),
-      (0x17552d553c4a72c4e929ca9354a62d4c8298a8014200940308023e, 0x117320d7434c8334a701407298050187700c17158020583000410e),
-      (0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940408024e, 0x117320d7434c8334a701407298050189301013158020583000410e),
-      (0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940408024e, 0x117320d7434c8334a701407298050189301013158020583000410e),
-      (0x17552d553c4a72c4e929ca9354a62d4c8298a8014200940308023e, 0x117320d7434c8334a701407298050187700c17158020583000410e),
-      (0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940408024e, 0x117320d7434c8334a701407298050189301013158020583000410e),
-      (0x17552d553c4a72c4e829ca8354a62d4c9298a9014200940308023e, 0x1173a0f7434e83b4a701407298050187700c17158020583000410e),
-      (0x17562d953c4a72c4e829ca835506454c941909014401140310043e, 0x117320d7434c833507320c729c0501c7700c170de0185c5600816e),
-      (0x17552d553c507444e941d09354a62d4c8298a8014200940308023e, 0x117320d7434c833507320c72980501898010181dc0305c3000410e),
-      (0x17552d553c4a72c404180643a0a72a0d5298b5320a62a00520085e, 0x117320d7434c83347700c1741cc831ca601406260040609301013e),
-      (0x17562d953c4a72c4e929ca935506454c941909014401140410044e, 0x133324d349cc931d0d320cd29c0501c93010130e2018605600816e),
-      (0x17552d553c4a72c4e929ca9354a62d4c8298a8014200940208022e, 0x10d320cd41cc831ca701407298050189801018158020583000410e),
-      (0x17552d553c507444e941d09354a62d4c9298a9014200940408024e, 0x133324d349cc931d0d320cd29805018930101315a629d83000410e),
-      (0x17552d553c4a72c4e829ca8354a62d4c9298a9014200940208022e, 0x10d320cd41cc831ca701407298050187700c17158020583000410e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass11 : rowPass ([4, 14, 18, 25], [8, 6, 3, 10, 12]) := by
-  refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x117320d7434c8334a701407298050187798e77158020583000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x133324d349cc931d0d3a0ed298050187700c1715a629d83000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x10d320cd41cc831ca701407298050189899278158020583000410e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x14d0280d4ccc934d0d3a0ed298050189899278158020583000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x117320d7434c833507320c7298050187700c1715a629d83000410e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835d0d320cd298050187798e77158020583000410e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x18d3b0ed45cc835d0d320cd41cc831ca60140615a028589301013e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x117320d7434c8334a701407298050189801018158020583000410e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140310043e, 0x133324d349cc931d0d320cd29c0501c7700c170de0185c5600816e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x10d320cd41cc831ca701407298050187700c17158020583000410e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x14d0280d4ccc934d0d320cd298050187700c17158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x117320d7434c833507320c729c0501c7700c170de0185c5600816e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835d0d320cd298050189801018158020583000410e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x18d3b0ed45cc835d0d320cd41cc831ca601406260040609301013e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940308023e, 0x1cd5b96d5340a0350d3a0ed2980501898010181dc0305c3000410e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140310043e, 0x18b3b0eb5340a0350d320cd29c0501c7700c170de0185c5600816e),
-      (0x26524c85844300c5aa4350a3b0a72b0d541915014401140410044e, 0x18b3b0eb5340a0350d320cd29c0501c93010130e2018605600816e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x24d0480d5340a0350d320cd29805018930101315a629d83000410e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x1d36b9b35340a0350d320cd29805018930101315a629d83000410e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x1933b0f35340a0350d320cd298050187700c17158020583000410e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140410044e, 0x18b3b0eb5340a0350d320cd29c0501c93010130e2018605600816e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x18d3b0ed5340a0350d3a0ed298050189801018158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x1173a0f7434e83b4a701407298050187700c17158020583000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x117320d7434c8334a701407298050187700c17158020583000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x117320d7434c8334a701407298050189301013158020583000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x117320d7434c8334a701407298050189301013158020583000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x117320d7434c8334a701407298050187700c17158020583000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x117320d7434c8334a701407298050189301013158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x1173a0f7434e83b4a701407298050187700c17158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x117320d7434c833507320c729c0501c7700c170de0185c5600816e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x117320d7434c833507320c72980501898010181dc0305c3000410e),
-      (0x1aa4350a3b0a72b004180643a0a72a0d5298b5320a62a00520085e, 0x117320d7434c83347700c1741cc831ca601406260040609301013e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140410044e, 0x133324d349cc931d0d320cd29c0501c93010130e2018605600816e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x10d320cd41cc831ca701407298050189801018158020583000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940408024e, 0x133324d349cc931d0d320cd29805018930101315a629d83000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x10d320cd41cc831ca701407298050187700c17158020583000410e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass12 : rowPass ([5, 10, 19, 28], [5, 6, 9, 10, 12]) := by
-  refine ⟨[(0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8c809828314260940a0802a014200940208022e, 0x18d5b16d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48320260a0c509825028802280520085e, 0x18d5b16d52c0a02d07320c72bc0503ca601406260040602b304cbe),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a447124c909829320260a00a1004a014401140310043e, 0x14d0280d49cc931caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a047120c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1ac1b46c5a82b0a8c809828314260940a0802a014200940208022e, 0x18d5b16d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48320260a0c509825028802280520085e, 0x18d5b16d52c0a02d07320c72bc0503ca601406260040602b304cbe),
-      (0x1aa1b46a5a82b0a8d109831314260940a0802a014200940308023e, 0x14d0280d52c0a02caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16e0ac2e5b02b0b0f111c51320260a00a1004a014401140310043e, 0x14f0280f5340a034af0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1750ac355b02b0b0f111c51320260a00a1004a014401140410044e, 0x14f0280f5340a034af0140f29c0501c980101811c0201c2b304cbe),
-      (0x1aa1b46a5a82b0a8d109831314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501898010180ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d109831314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501898010180ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d109831314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16e0ac2e5b02b0b0f111c51320260a00a1004a014401140410044e, 0x14f0280f5340a034af0140f29c0501c980101811c0201c2b304cbe),
-      (0x1aa1b46a5a82b0a8d109831314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16c0ac2c3a047120c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a3a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a01060190e811c48320260a0c509825028802280520085e, 0x14b0280b1b40303507320c72bc0503ca601406260040602b304cbe),
-      (0x16c0ac2c3a447124c909829320260a00a1004a014401140410044e, 0x14d0280d49cc931caf0140f29c0501c980101811c0201c2b304cbe),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124c909829314260940a0802a014200940408024e, 0x14b0280b49cc931caf0140f2980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass13 : rowPass ([5, 10, 22, 25], [9, 6, 5, 10, 12]) := by
-  refine ⟨[(0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80208022e, 0x117320d7434c8334af314cf29cc531c56008160c0010402b0040be),
-      (0x1750ac353c507444e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931d0d3a0ed2bcc533c6d00c0d0c0010402b0040be),
-      (0x1750ac353c4a72c4e929ca9354a62d4c8298a8028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c56008160c0010402b0040be),
-      (0x1aa1b46a5d42b0d4f129cb1354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934d0d3a0ed2bcc533c56008160c0010402b0040be),
-      (0x1750ac353c507444e941d09354a62d4c8298a8028200a80308023e, 0x117320d7434c833507320c72bcc533c6d00c0d0c0010402b0040be),
-      (0x1ac1b46c5d42b0d4f129cb1354a62d4c8298a8028200a80208022e, 0x18d3b0ed45cc835d0d320cd2bcc533c56008160c0010402b0040be),
-      (0x1ac1b46c5d42b0d4f129cb13a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed45cc835d0d320cd41cc831caf314cf24c0404c3058570e),
-      (0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80208022e, 0x117320d7434c8334af314cf29cc531c56008160c0010402b0040be),
-      (0x1750ac353c4a72c4e929ca935506454c941909028401280310043e, 0x133324d349cc931d0d320cd2bce53bc6d00c0d158020583058570e),
-      (0x1750ac353c4a72c4e829ca8354a62d4c9298a9028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c56008160c0010402b0040be),
-      (0x1aa1b46a5d42b0d4f129cb1354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934d0d320cd2bcc533c56008160c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca835506454c941909028401280310043e, 0x117320d7434c833507320c72bce53bc6d00c0d158020583058570e),
-      (0x1ac1b46c5d42b0d4f129cb1354a62d4c8298a8028200a80208022e, 0x18d3b0ed45cc835d0d320cd2bcc533c56008160c0010402b0040be),
-      (0x1ac1b46c5d42b0d4f129cb13a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed45cc835d0d320cd41cc831caf314cf24c0404c3058570e),
-      (0x1aa1b46a5d42b0d56c0ac2c3c507444d5298b5028200a80308023e, 0x1963b0f65340a0350d3a0ed2bcc533c6d00c0d0c0010402b0040be),
-      (0x1ae1b46e5d42b0d56c0ac2c3c4a72c4d541915028401280310043e, 0x18b3b0eb5340a0350d320cd2bce53bc6d00c0d158020583058570e),
-      (0x26524c855d42b0d56c0ac2c3c4a72c4d541915028401280410044e, 0x18b3b0eb5340a0350d320cd2bce53bc9301013158020583058570e),
-      (0x1aa1b46a5d42b0d56c0ac2c3c507444d5298b5028200a80408024e, 0x1963b0f65340a0350d320cd2bcc533c93010130c0010402b0040be),
-      (0x1aa1b46a5d42b0d56c0ac2c3c507444d5298b5028200a80408024e, 0x1963b0f65340a0350d320cd2bcc533c93010130c0010402b0040be),
-      (0x1aa1b46a5d42b0d56c0ac2c3c4a72c4d5298b5028200a80208022e, 0x1963b0f65340a0350d320cd2bcc533c56008160c0010402b0040be),
-      (0x1ae1b46e5d42b0d56c0ac2c3c4a72c4d541915028401280410044e, 0x18b3b0eb5340a0350d320cd2bce53bc9301013158020583058570e),
-      (0x1aa1b46a5d42b0d56c0ac2c3c4a72c4d5298b5028200a80208022e, 0x18d3b0ed5340a0350d3a0ed2bcc533c56008160c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca8354a62d4c9298a9028200a80308023e, 0x1173a0f7434e83b4af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1750ac353c4a72c4e929ca9354a62d4c8298a8028200a80308023e, 0x117320d7434c8334af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80408024e, 0x117320d7434c8334af314cf29cc531c93010130c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80408024e, 0x117320d7434c8334af314cf29cc531c93010130c0010402b0040be),
-      (0x1750ac353c4a72c4e929ca9354a62d4c8298a8028200a80308023e, 0x117320d7434c8334af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80408024e, 0x117320d7434c8334af314cf29cc531c93010130c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca8354a62d4c9298a9028200a80308023e, 0x1173a0f7434e83b4af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca835506454c941909028401280310043e, 0x117320d7434c833507320c72bce53bc6d00c0d158020583058570e),
-      (0x1750ac353c507444e941d09354a62d4c8298a8028200a80308023e, 0x117320d7434c833507320c72bcc533c6d00c0d0c0010402b0040be),
-      (0x1750ac353c4a72c404180643a0a72a0d5298b5320a62a00a2008ae, 0x117320d7434c83346d00c0d41cc831caf314cf24c0404c3058570e),
-      (0x1750ac353c4a72c4e929ca935506454c941909028401280410044e, 0x133324d349cc931d0d320cd2bce53bc9301013158020583058570e),
-      (0x1750ac353c4a72c4e929ca9354a62d4c8298a8028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c56008160c0010402b0040be),
-      (0x1750ac353c507444e941d09354a62d4c9298a9028200a80408024e, 0x133324d349cc931d0d320cd2bcc533c93010130c0010402b0040be),
-      (0x1750ac353c4a72c4e829ca8354a62d4c9298a9028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c56008160c0010402b0040be)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass14 : rowPass ([5, 11, 18, 28], [3, 6, 9, 10, 12]) := by
-  refine ⟨[(0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8c809828314260940a0802a014200940208022e, 0x18d5b16d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48320260a0c509825028802280520085e, 0x18d5b16d52c0a02d07320c72bc0503ca60140624c0404c2b304cbe),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d49cc931caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1ac1b46c5a82b0a8c809828314260940a0802a014200940208022e, 0x18d5b16d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825028802280520085e, 0x18d5b16d52c0a02d07320c72bc0503ca60140624c0404c2b304cbe),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940308023e, 0x14d0280d52c0a02caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16e0ac2e5b02b0b0d509835320260a00a1004a014401140310043e, 0x154028145340a034af0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1750ac355b02b0b0d509835320260a00a1004a014401140410044e, 0x154028145340a034af0140f29c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501893010130ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501893010130ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16e0ac2e5b02b0b0d509835320260a00a1004a014401140410044e, 0x154028145340a034af0140f29c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a3a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a3a047120d509835320260a0c509825028802280520085e, 0x14b0280b1b40303507320c72bc0503ca60140624c0404c2b304cbe),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140410044e, 0x14d0280d49cc931caf0140f29c0501c930101311c0201c2b304cbe),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124c909829314260940a0802a014200940408024e, 0x14b0280b49cc931caf0140f2980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass15 : rowPass ([5, 11, 22, 24], [3, 6, 5, 10, 12]) := by
-  refine ⟨[(0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1f22bcb23a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d0c0010402600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1f12bcb16a86d1a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070c0010402600406e),
-      (0x1f22bcb23a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0c0010402600406e),
-      (0x1f12bcb16b06d1b0c809828314260940a0802a014200940208022e, 0x18d3b0ed52c0a02caf0140f2980501847008070c0010402600406e),
-      (0x1f12bcb16b06d1b0e811c48320260a0c509825028802280520085e, 0x18d3b0ed52c0a02d07320c72bc0503ca60140624c0404c30304d0e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1f12bcb1354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d49cc931caf0140f29c0501c6d00c0d11c0201c30304d0e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1f12bcb16a86d1a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070c0010402600406e),
-      (0x1f12bcb1354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c30304d0e),
-      (0x1f12bcb16b06d1b0c809828314260940a0802a014200940208022e, 0x18d3b0ed52c0a02caf0140f2980501847008070c0010402600406e),
-      (0x1f12bcb16b06d1b0d509835320260a0c509825028802280520085e, 0x18d3b0ed52c0a02d07320c72bc0503ca60140624c0404c30304d0e),
-      (0x1f22bcb26a86d1a8d509835314260940a0802a014200940308023e, 0x14d0280d52c0a02caf0140f298050186d00c0d0c0010402600406e),
-      (0x1f12bcb15b02b0b0d509835320260a00a1004a014401140310043e, 0x154028145340a034af0140f29c0501c6d00c0d11c0201c30304d0e),
-      (0x1f12bcb15b02b0b0d509835320260a00a1004a014401140410044e, 0x154028145340a034af0140f29c0501c930101311c0201c30304d0e),
-      (0x1f22bcb26a86d1a8d509835314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501893010130c0010402600406e),
-      (0x1f22bcb26a86d1a8d509835314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501893010130c0010402600406e),
-      (0x1f12bcb16a86d1a8d509835314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070c0010402600406e),
-      (0x1f12bcb15b02b0b0d509835320260a00a1004a014401140410044e, 0x154028145340a034af0140f29c0501c930101311c0201c30304d0e),
-      (0x1f12bcb16a86d1a8d509835314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070c0010402600406e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0c0010402600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0c0010402600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130c0010402600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130c0010402600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0c0010402600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130c0010402600406e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0c0010402600406e),
-      (0x1f12bcb1354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c30304d0e),
-      (0x1f22bcb23a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0c0010402600406e),
-      (0x1f12bcb13a047120d509835320260a0c509825028802280520085e, 0x14b0280b1b40303507320c72bc0503ca60140624c0404c30304d0e),
-      (0x1f12bcb1354260d4c909829320260a00a1004a014401140410044e, 0x14d0280d49cc931caf0140f29c0501c930101311c0201c30304d0e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1f22bcb23a447124c909829314260940a0802a014200940408024e, 0x14b0280b49cc931caf0140f2980501893010130c0010402600406e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass16 : rowPass ([5, 14, 18, 25], [9, 6, 3, 10, 12]) := by
-  refine ⟨[(0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x117320d7434c8334af314cf29cc531c7768db7158020582b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931d0d3a0ed2bcc533c6d00c0d159a26d82b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c6d00c0d158020582b0040be),
-      (0x1aa1b46a6a06d1a0ec29cac354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934d0d3a0ed2bcc533c6d00c0d158020582b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c8298a8028200a80308023e, 0x117320d7434c833507320c72bcc533c6d00c0d159a26d82b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac354a62d4c8298a8028200a80208022e, 0x18d3b0ed45cc835d0d320cd2bcc533c7768db7158020582b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac3a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed45cc835d0d320cd41cc831caf314cf24c0404c7768db7e),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x117320d7434c8334af314cf29cc531c7768db7158020582b0040be),
-      (0x1a81b4683b0a72b0e929ca935506454c941909028401280310043e, 0x133324d349cc931d0d320cd2bce53bc6d00c0d0dd615dc5600816e),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c7700c17158020582b0040be),
-      (0x1aa1b46a6a06d1a0ec29cac354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934d0d320cd2bcc533c7700c17158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca835506454c941909028401280310043e, 0x117320d7434c833507320c72bce53bc6d00c0d0dd615dc5600816e),
-      (0x1ac1b46c6a06d1a0ec29cac354a62d4c8298a8028200a80208022e, 0x18d3b0ed45cc835d0d320cd2bcc533c7768db7158020582b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac3a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed45cc835d0d320cd41cc831caf314cf24c0404c7768db7e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80308023e, 0x1cd5b96d5340a0350d3a0ed2bcc533c6d00c0d159a26d82b0040be),
-      (0x1ae1b46e6a06d1a16c0ac2c3b0a72b0d541915028401280310043e, 0x18b3b0eb5340a0350d320cd2bce53bc6d00c0d0dd615dc5600816e),
-      (0x26524c856a06d1a16c0ac2c3b0a72b0d541915028401280410044e, 0x18b3b0eb5340a0350d320cd2bce53bc93010130e1615e05600816e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80408024e, 0x24f6c9af5340a0350d320cd2bcc533c930101315a629d82b0040be),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80408024e, 0x1d36b9b35340a0350d320cd2bcc533c930101315a629d82b0040be),
-      (0x1aa1b46a6a06d1a16c0ac2c3b0a72b0d5298b5028200a80208022e, 0x1933b0f35340a0350d320cd2bcc533c7700c17158020582b0040be),
-      (0x1ae1b46e6a06d1a16c0ac2c3b0a72b0d541915028401280410044e, 0x18b3b0eb5340a0350d320cd2bce53bc93010130e1615e05600816e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b0a72b0d5298b5028200a80208022e, 0x18d3b0ed5340a0350d3a0ed2bcc533c6d00c0d158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80308023e, 0x1173a0f7434e83b4af314cf29cc531c6d00c0d158020582b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80308023e, 0x117320d7434c8334af314cf29cc531c6d00c0d158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x117320d7434c8334af314cf29cc531c9301013158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x117320d7434c8334af314cf29cc531c9301013158020582b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80308023e, 0x117320d7434c8334af314cf29cc531c6d00c0d158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x117320d7434c8334af314cf29cc531c9301013158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80308023e, 0x1173a0f7434e83b4af314cf29cc531c6d00c0d158020582b0040be),
-      (0x1a81b4683b0a72b0e829ca835506454c941909028401280310043e, 0x117320d7434c833507320c72bce53bc6d00c0d0dd615dc5600816e),
-      (0x1a81b4683b107430e941d09354a62d4c8298a8028200a80308023e, 0x117320d7434c833507320c72bcc533c6d00c0d159a26d82b0040be),
-      (0x1a81b4683b0a72b004180643a0a72a0d5298b5320a62a00a2008ae, 0x117320d7434c83346d00c0d41cc831caf314cf24c0404c7768db7e),
-      (0x1a81b4683b0a72b0e929ca935506454c941909028401280410044e, 0x133324d349cc931d0d320cd2bce53bc93010130e1615e05600816e),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c6d00c0d158020582b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80408024e, 0x133324d349cc931d0d320cd2bcc533c930101315a629d82b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c7700c17158020582b0040be)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass17 : rowPass ([5, 14, 19, 24], [5, 6, 3, 10, 12]) := by
-  refine ⟨[(0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
-      (0x1f22bcb23a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d158e23d82600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
-      (0x1f12bcb16a86d1a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f29805018560081611c0201c2600406e),
-      (0x1f22bcb23a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d158e23d82600406e),
-      (0x1f12bcb16b06d1b0c809828314260940a0802a014200940208022e, 0x18d3b0ed52c0a02caf0140f29805018560081611c0201c2600406e),
-      (0x1f12bcb16b06d1b0e811c48320260a0c509825028802280520085e, 0x18d3b0ed52c0a02d07320c72bc0503ca6014062600406056388f6e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
-      (0x1f12bcb13a447124c909829320260a00a1004a014401140310043e, 0x14d0280d49cc931caf0140f29c0501c6d00c0d158020584700807e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
-      (0x1f12bcb16a86d1a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f29805018560081611c0201c2600406e),
-      (0x1f12bcb13a047120c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d158020584700807e),
-      (0x1f12bcb16b06d1b0c809828314260940a0802a014200940208022e, 0x18d3b0ed52c0a02caf0140f29805018560081611c0201c2600406e),
-      (0x1f12bcb16b06d1b0e811c48320260a0c509825028802280520085e, 0x18d3b0ed52c0a02d07320c72bc0503ca6014062600406056388f6e),
-      (0x1f22bcb26a86d1a8cc0982c314260940a0802a014200940308023e, 0x14d0280d52c0a02caf0140f298050186d00c0d158e23d82600406e),
-      (0x1f12bcb15b02b0b0ec11c4c320260a00a1004a014401140310043e, 0x14f0280f5340a034af0140f29c0501c6d00c0d158020584700807e),
-      (0x1f12bcb15b02b0b0ec11c4c320260a00a1004a014401140410044e, 0x14f0280f5340a034af0140f29c0501c9801018158020584700807e),
-      (0x1f22bcb26a86d1a8cc0982c314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f298050189801018158e23d82600406e),
-      (0x1f22bcb26a86d1a8cc0982c314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f298050189801018158e23d82600406e),
-      (0x1f12bcb16a86d1a8cc0982c314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f29805018560081611c0201c2600406e),
-      (0x1f12bcb15b02b0b0ec11c4c320260a00a1004a014401140410044e, 0x14f0280f5340a034af0140f29c0501c9801018158020584700807e),
-      (0x1f12bcb16a86d1a8cc0982c314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f29805018560081611c0201c2600406e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d158020582600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d158020582600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca701407298050189801018158020582600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca701407298050189801018158020582600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d158020582600406e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca701407298050189801018158020582600406e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d158020582600406e),
-      (0x1f12bcb13a047120c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d158020584700807e),
-      (0x1f22bcb23a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d158e23d82600406e),
-      (0x1f12bcb101060190e811c48320260a0c509825028802280520085e, 0x14b0280b1b40303507320c72bc0503ca6014062600406056388f6e),
-      (0x1f12bcb13a447124c909829320260a00a1004a014401140410044e, 0x14d0280d49cc931caf0140f29c0501c9801018158020584700807e),
-      (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
-      (0x1f22bcb23a447124c909829314260940a0802a014200940408024e, 0x14b0280b49cc931caf0140f298050189801018158e23d82600406e),
-      (0x1f12bcb139447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass18 : rowPass ([6, 9, 18, 28], [2, 5, 9, 10, 12]) := by
+lemma rowPass9 : rowPass ([6, 9, 18, 28], [2, 5, 9, 10, 12]) := by
   refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x2506c9b05500a050b40141429c0501ca60140624c0404c3000410e),
       (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x24d0480d5500a05127324c72d005050a60140624c0404c3000410e),
       (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x24d0480d5500a05053008132d005050a701407298050183000410e),
@@ -2301,7 +2145,7 @@ lemma rowPass18 : rowPass ([6, 9, 18, 28], [2, 5, 9, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass19 : rowPass ([6, 9, 19, 28], [6, 5, 9, 10, 12]) := by
+lemma rowPass10 : rowPass ([6, 9, 19, 28], [6, 5, 9, 10, 12]) := by
   refine ⟨[(0x1ac4350c3b047130e511c45320260a0c509825014200940208022e, 0x1545a9742d005050a7014072980501847008070c0010402600406e),
       (0x1aa4350a3b047130e911c49324260a4c509825014200940308023e, 0x1545a97449cc931cb401414298050187700c170c0010402600406e),
       (0x1aa4350a3b047130e511c45320260a0c509825014200940208022e, 0x1545a9742d005050a7014072980501847008070c0010402600406e),
@@ -2342,89 +2186,7 @@ lemma rowPass19 : rowPass ([6, 9, 19, 28], [6, 5, 9, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass20 : rowPass ([6, 9, 20, 26], [2, 9, 5, 10, 12]) := by
-  refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x22704407434c8334b40141429c0501ca60140624c0404c3000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x2303c4f04ccc934d27324c72d005050a60140624c0404c3000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x2270440749cc931d07320c72d005050a701407298050183000410e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x227044075340a03533324d349cc931cb401414298050183000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x2303c4f0434c833507320c72d005050a60140624c0404c3000410e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x22704407634ec3b50d320cd2d005050a60140624c0404c3000410e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x2303c4f0634ec3b50d320cd41cc831cb401414298050189301013e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x22704407434c833507320c72d005050a701407298050183000410e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140310043e, 0x227044074ccc934c500081049cc931cb40141429c0501c9301013e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x2270440714c0204d07320c72d005050a701407298050183000410e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x227044075340a03533324d349cc931cb401414298050183000410e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x22704407434c8334500081041cc831cb40141429c0501c9301013e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x22704407634ec3b50d320cd41cc831cb401414298050183000410e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x2303c4f0634ec3b50d320cd41cc831cb401414298050189301013e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940308023e, 0x2303c4f01dc0305d54028145340a034b401414298050183000410e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140310043e, 0x227044071c00304154028145340a034b40141429c0501c9301013e),
-      (0x2150c0356a90d4297562d953b0a72b0d541915014401140410044e, 0x227044071400204154028145340a034b40141429c0501c9301013e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x2303c4f05500a0514d0280d2d005050a60140624c0404c3000410e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x2303c4f05500a0514d0280d2d005050a60140624c0404c3000410e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x227044075500a0514d0280d2d005050a60140624c0404c3000410e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140410044e, 0x227044071400204154028145340a034b40141429c0501c9301013e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x227044071580205954028145340a034b401414298050183000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x227044075500a0510d3a0ed2d005050a701407298050183000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x227044075500a0510d320cd2d005050a701407298050183000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x22704407434c8334b40141429c0501ca60140624c0404c3000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x22704407434c8334b40141429c0501ca60140624c0404c3000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x22704407434c8334b40141429c0501ca60140624c0404c3000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x22704407434c8334b40141429c0501ca60140624c0404c3000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x22704407434e83b4b40141429c0501ca60140624c0404c3000410e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x227044075500a0510d320cd41cc831cb40141429c0501c9301013e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x2303c4f05500a0510d320cd41cc831cb401414298050183000410e),
-      (0x1aa4350a3b0a72b004180643a0a72a0d5298b5320a62a00520085e, 0x2303c4f05500a0510d320cd41cc831cb401414298050189301013e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140410044e, 0x227044074ccc934c500081049cc931cb40141429c0501c9301013e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x2270440749cc931d07320c72d005050a701407298050183000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940408024e, 0x2303c4f04ccc934d27324c72d005050a60140624c0404c3000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x2270440741cc831cb40141429c0501ca60140624c0404c3000410e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass21 : rowPass ([6, 9, 21, 26], [6, 9, 5, 10, 12]) := by
-  refine ⟨[(0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x10d320cd2d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931cb4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1aa1b46a6a06d1a0ec29cac354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934cb4314d42bcc533c56008160c0010402b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c8298a8028200a80308023e, 0x10d320cd41cc831cb4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac354a62d4c8298a8028200a80208022e, 0x18d3b0ed434c8334b4314d42bcc533c56008160c0010402b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac3a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed434c833507320c72d0c5350af314cf24c0404c3058570e),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x10d320cd2d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca935506454c941909028401280310043e, 0x133324d349cc931cb4394f42bce53bc6d00c0d158020583058570e),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1aa1b46a6a06d1a0ec29cac354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934cb4314d42bcc533c56008160c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca835506454c941909028401280310043e, 0x10d320cd41cc831cb4394f42bce53bc6d00c0d158020583058570e),
-      (0x1ac1b46c6a06d1a0ec29cac354a62d4c8298a8028200a80208022e, 0x18d3b0ed434c8334b4314d42bcc533c56008160c0010402b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac3a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed434c833507320c72d0c5350af314cf24c0404c3058570e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80308023e, 0x154028145340a034b4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1ae1b46e6a06d1a16c0ac2c3b0a72b0d541915028401280310043e, 0x154028145340a034b4394f42bce53bc6d00c0d158020583058570e),
-      (0x2150c0356a06d1a16c0ac2c3b0a72b0d541915028401280410044e, 0x154028145340a034b4394f42bce53bc9301013158020583058570e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80408024e, 0x154028145340a034b4314d42bcc533c93010130c0010402b0040be),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80408024e, 0x154028145340a034b4314d42bcc533c93010130c0010402b0040be),
-      (0x1aa1b46a6a06d1a16c0ac2c3b0a72b0d5298b5028200a80208022e, 0x154028145340a034b4314d42bcc533c56008160c0010402b0040be),
-      (0x1ae1b46e6a06d1a16c0ac2c3b0a72b0d541915028401280410044e, 0x154028145340a034b4394f42bce53bc9301013158020583058570e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b0a72b0d5298b5028200a80208022e, 0x154028145340a034b4314d42bcc533c56008160c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80308023e, 0x10d3a0ed2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80308023e, 0x10d320cd2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x10d320cd2d0c5350af314cf29cc531c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x10d320cd2d0c5350af314cf29cc531c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80308023e, 0x10d320cd2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x10d320cd2d0c5350af314cf29cc531c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80308023e, 0x10d3a0ed2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca835506454c941909028401280310043e, 0x10d320cd41cc831cb4394f42bce53bc6d00c0d158020583058570e),
-      (0x1a81b4683b107430e941d09354a62d4c8298a8028200a80308023e, 0x10d320cd41cc831cb4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b004180643a0a72a0d5298b5320a62a00a2008ae, 0x10d320cd1b40303507320c72d0c5350af314cf24c0404c3058570e),
-      (0x1a81b4683b0a72b0e929ca935506454c941909028401280410044e, 0x133324d349cc931cb4394f42bce53bc9301013158020583058570e),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80408024e, 0x133324d349cc931cb4314d42bcc533c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass22 : rowPass ([6, 10, 17, 28], [4, 3, 9, 10, 12]) := by
+lemma rowPass11 : rowPass ([6, 10, 17, 28], [4, 3, 9, 10, 12]) := by
   refine ⟨[(0x1ac4350c3c4a72c4ec29cac3a0a72a0c8298a8014200940208022e, 0x22f3c4ef53c0a03c37004172bc0503ca701407298050185600816e),
       (0x1aa4350a3c507444ec41d0c3a507424c9298a9014200940308023e, 0x2303c4f053c0a03c360041649cc931caf0140f298050187700c17e),
       (0x1aa4350a3c4a72c4ec29cac3a4a72a4c8298a8014200940208022e, 0x22f3c4ef53c0a03c38004182bc0503ca701407298050185600816e),
@@ -2465,7 +2227,7 @@ lemma rowPass22 : rowPass ([6, 10, 17, 28], [4, 3, 9, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass23 : rowPass ([6, 10, 20, 25], [8, 3, 5, 10, 12]) := by
+lemma rowPass12 : rowPass ([6, 10, 20, 25], [8, 3, 5, 10, 12]) := by
   refine ⟨[(0x1ac4350c3c4a72c4ec29cac3a0a72a0c8298a8014200940208022e, 0x2270440749cc931ca701407298050187798e77158020583000410e),
       (0x1aa4350a3c507444ec41d0c3a507424c9298a9014200940308023e, 0x2303c4f049cc931d0d3a0ed298050187700c1715a629d83000410e),
       (0x1aa4350a3c4a72c4ec29cac3a4a72a4c8298a8014200940208022e, 0x2270440741cc831ca701407298050189899278158020583000410e),
@@ -2506,7 +2268,7 @@ lemma rowPass23 : rowPass ([6, 10, 20, 25], [8, 3, 5, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass24 : rowPass ([6, 11, 17, 28], [6, 3, 9, 10, 12]) := by
+lemma rowPass13 : rowPass ([6, 11, 17, 28], [6, 3, 9, 10, 12]) := by
   refine ⟨[(0x1ac4350c3b047130e511c45320260a0c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
       (0x1aa4350a3b047130e911c49324260a4c509825014200940308023e, 0x14f5a96f49cc931caf0140f298050187700c170c0010402600406e),
       (0x1aa4350a3b047130e511c45320260a0c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
@@ -2547,7 +2309,7 @@ lemma rowPass24 : rowPass ([6, 11, 17, 28], [6, 3, 9, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass25 : rowPass ([6, 11, 21, 24], [6, 3, 5, 10, 12]) := by
+lemma rowPass14 : rowPass ([6, 11, 21, 24], [6, 3, 5, 10, 12]) := by
   refine ⟨[(0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
       (0x1f22bcb23a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d0c0010402600406e),
       (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070c0010402600406e),
@@ -2588,171 +2350,7 @@ lemma rowPass25 : rowPass ([6, 11, 21, 24], [6, 3, 5, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass26 : rowPass ([6, 12, 17, 26], [4, 9, 3, 10, 12]) := by
-  refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x22f3c4ef434c833507320c72bc0503ca701407298050185600816e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x2303c4f04ccc934c360041649cc931caf0140f298050187700c17e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x22f3c4ef0c00104107320c72bc0503ca701407298050185600816e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x22f3c4ef5340a03533324d349cc931caf0140f298050185600816e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x2303c4f0434c8334360041641cc831caf0140f298050187700c17e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x22f3c4ef634ec3b50d320cd41cc831caf0140f298050185600816e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x2303c4f0634ec3b50d320cd41cc831caf0140f298050189801018e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x22f3c4ef434c8334af0140f29c0501ca601406260040605600816e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140310043e, 0x22f3c4ef4ccc934d27324c72bc0503ca7014071dc0305c5600816e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x22f3c4ef41cc831caf0140f29c0501ca6014061dc0305c5600816e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x22f3c4ef5340a03533324d32bc0503ca6014061dc0305c5600816e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x22f3c4ef434c833507320c72bc0503ca7014071dc0305c5600816e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x22f3c4ef634ec3b50d320cd2bc0503ca601406260040605600816e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x2303c4f0634ec3b50d320cd41cc831caf0140f298050189801018e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940308023e, 0x2303c4f053c0a03d4d0280d2bc0503ca601406260040607700c17e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140310043e, 0x22f3c4ef53c0a03d4d0280d2bc0503ca7014071dc0305c5600816e),
-      (0x1f12bcb16a90d4297262d923b0a72b0d541915014401140410044e, 0x22f3c4ef53c0a03d4d0280d2bc0503ca701407260040605600816e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x2303c4f053c0a03d4d0280d2bc0503ca601406260040607700c17e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x2303c4f053c0a03d4d0280d2bc0503ca601406260040607700c17e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x22f3c4ef53c0a03d4d0280d2bc0503ca6014061dc0305c5600816e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140410044e, 0x22f3c4ef53c0a03d4d0280d2bc0503ca701407260040605600816e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x22f3c4ef53c0a03d4d0280d2bc0503ca601406260040605600816e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x22f3c4ef434e83b4af0140f29c0501ca6014061dc0305c5600816e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x22f3c4ef434c8334af0140f29c0501ca6014061dc0305c5600816e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x22f3c4ef434c8334af0140f29c0501ca601406260040605600816e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x22f3c4ef434c8334af0140f29c0501ca601406260040605600816e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x22f3c4ef434c8334af0140f29c0501ca6014061dc0305c5600816e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x22f3c4ef434c8334af0140f29c0501ca601406260040605600816e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x22f3c4ef434e83b4af0140f29c0501ca6014061dc0305c5600816e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x22f3c4ef434c833507320c72bc0503ca7014071dc0305c5600816e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x2303c4f0434c833507320c72bc0503ca601406260040607700c17e),
-      (0x1aa4350a3b0a72b004180643a0a72a0d5298b5320a62a00520085e, 0x2303c4f0434c83347700c1741cc831caf0140f298050189801018e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140410044e, 0x22f3c4ef4ccc934d27324c72bc0503ca701407260040605600816e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x22f3c4ef41cc831caf0140f29c0501ca601406260040605600816e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940408024e, 0x2303c4f04ccc934d27324c72bc0503ca601406260040607700c17e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x22f3c4ef41cc831caf0140f29c0501ca6014061dc0305c5600816e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass27 : rowPass ([6, 12, 18, 25], [8, 5, 3, 10, 12]) := by
-  refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x2506c9b045cc835ca701407298050187798e77158020583000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x24d0480d49cc931d0d3a0ed298050187700c1715a629d83000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x24d0480d41cc831ca701407298050189899278158020583000410e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x24d0480d5340a0350d3a0ed298050189899278158020583000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x24d0480d45cc835d07320c7298050187700c1715a629d83000410e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x2506c9b0634ec3b517320d7298050187798e77158020583000410e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x2506c9b0634ec3b517320d741cc831ca60140615a028589301013e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x2506c9b045cc835ca701407298050189801018158020583000410e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140310043e, 0x24d0480d49cc931d0d320cd29c0501c7700c170de0185c5600816e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x24d0480d41cc831ca701407298050187700c17158020583000410e),
-      (0x1ae4350e6a90d428ec29cac354a62d4c9298a9014200940208022e, 0x24d0480d5340a0350d320cd298050187700c17158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x24d0480d45cc835d07320c729c0501c7700c170de0185c5600816e),
-      (0x1ae4350e6b10d430ec29cac354a62d4c8298a8014200940208022e, 0x2506c9b0634ec3b517320d7298050189801018158020583000410e),
-      (0x1ac4350c6a90d428ec29cac3a0a72a0d5298b5320a62a00520085e, 0x2506c9b0634ec3b517320d741cc831ca601406260040609301013e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940308023e, 0x24d0480d5340a0350d3a0ed2980501898010181dc0305c3000410e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140310043e, 0x24d0480d5340a0350d320cd29c0501c7700c170de0185c5600816e),
-      (0x26a24c8a6a90d4297262d923b0a72b0d541915014401140410044e, 0x24d0480d5340a0350d320cd29c0501c93010130e2018605600816e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x24d0480d5340a0350d320cd29805018930101315a629d83000410e),
-      (0x1ac4350c6a90d4296c52d4c3b107430d5298b5014200940408024e, 0x24d0480d5340a0350d320cd29805018930101315a629d83000410e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x24d0480d5340a0350d320cd298050187700c17158020583000410e),
-      (0x1ae4350e6a90d4296e62d8e3b0a72b0d541915014401140410044e, 0x24d0480d5340a0350d320cd29c0501c93010130e2018605600816e),
-      (0x1ae4350e6a90d4296c52d4c3b0a72b0d5298b5014200940208022e, 0x24d0480d5340a0350d3a0ed298050189801018158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x24d0480d45ce83dca701407298050187700c17158020583000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x24d0480d45cc835ca701407298050187700c17158020583000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x2506c9b045cc835ca701407298050189301013158020583000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x2506c9b045cc835ca701407298050189301013158020583000410e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940308023e, 0x24d0480d45cc835ca701407298050187700c17158020583000410e),
-      (0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940408024e, 0x2506c9b045cc835ca701407298050189301013158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940308023e, 0x24d0480d45ce83dca701407298050187700c17158020583000410e),
-      (0x1aa4350a3b0a72b0e829ca835506454c941909014401140310043e, 0x24d0480d45cc835d07320c729c0501c7700c170de0185c5600816e),
-      (0x1aa4350a3b107430e941d09354a62d4c8298a8014200940308023e, 0x24d0480d45cc835d07320c72980501898010181dc0305c3000410e),
-      (0x1aa4350a3b0a72b004180643a0a72a0d5298b5320a62a00520085e, 0x2506c9b045cc835c7700c1741cc831ca601406260040609301013e),
-      (0x1aa4350a3b0a72b0e929ca935506454c941909014401140410044e, 0x24d0480d49cc931d0d320cd29c0501c93010130e2018605600816e),
-      (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x24d0480d41cc831ca701407298050189801018158020583000410e),
-      (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940408024e, 0x24d0480d49cc931d0d320cd29805018930101315a629d83000410e),
-      (0x1aa4350a3b0a72b0e829ca8354a62d4c9298a9014200940208022e, 0x24d0480d41cc831ca701407298050187700c17158020583000410e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass28 : rowPass ([6, 13, 17, 26], [6, 9, 3, 10, 12]) := by
-  refine ⟨[(0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x10d320cd2d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931cb4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1aa1b46a6a06d1a0ec29cac354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934cb4314d42bcc533c56008160c0010402b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c8298a8028200a80308023e, 0x10d320cd41cc831cb4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac354a62d4c8298a8028200a80208022e, 0x18d3b0ed434c8334b4314d42bcc533c56008160c0010402b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac3a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed434c833507320c72d0c5350af314cf24c0404c3058570e),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x10d320cd2d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca935506454c941909028401280310043e, 0x133324d349cc931cb4394f42bce53bc6d00c0d158020583058570e),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1aa1b46a6a06d1a0ec29cac354a62d4c9298a9028200a80208022e, 0x14d0280d4ccc934cb4314d42bcc533c56008160c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca835506454c941909028401280310043e, 0x10d320cd41cc831cb4394f42bce53bc6d00c0d158020583058570e),
-      (0x1ac1b46c6a06d1a0ec29cac354a62d4c8298a8028200a80208022e, 0x18d3b0ed434c8334b4314d42bcc533c56008160c0010402b0040be),
-      (0x1ac1b46c6a06d1a0ec29cac3a0a72a0d5298b5320a62a00a2008ae, 0x18d3b0ed434c833507320c72d0c5350af314cf24c0404c3058570e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80308023e, 0x14f0280f5340a034b4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1ae1b46e6a06d1a16c0ac2c3b0a72b0d541915028401280310043e, 0x14f0280f5340a034b4394f42bce53bc6d00c0d158020583058570e),
-      (0x1f12bcb16a06d1a16c0ac2c3b0a72b0d541915028401280410044e, 0x14f0280f5340a034b4394f42bce53bc9301013158020583058570e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80408024e, 0x14f0280f5340a034b4314d42bcc533c93010130c0010402b0040be),
-      (0x1aa1b46a6a06d1a16c0ac2c3b107430d5298b5028200a80408024e, 0x14f0280f5340a034b4314d42bcc533c93010130c0010402b0040be),
-      (0x1aa1b46a6a06d1a16c0ac2c3b0a72b0d5298b5028200a80208022e, 0x14f0280f5340a034b4314d42bcc533c56008160c0010402b0040be),
-      (0x1ae1b46e6a06d1a16c0ac2c3b0a72b0d541915028401280410044e, 0x14f0280f5340a034b4394f42bce53bc9301013158020583058570e),
-      (0x1aa1b46a6a06d1a16c0ac2c3b0a72b0d5298b5028200a80208022e, 0x14f0280f5340a034b4314d42bcc533c56008160c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80308023e, 0x10d3a0ed2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80308023e, 0x10d320cd2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x10d320cd2d0c5350af314cf29cc531c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x10d320cd2d0c5350af314cf29cc531c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80308023e, 0x10d320cd2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80408024e, 0x10d320cd2d0c5350af314cf29cc531c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80308023e, 0x10d3a0ed2d0c5350af314cf29cc531c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca835506454c941909028401280310043e, 0x10d320cd41cc831cb4394f42bce53bc6d00c0d158020583058570e),
-      (0x1a81b4683b107430e941d09354a62d4c8298a8028200a80308023e, 0x10d320cd41cc831cb4314d42bcc533c6d00c0d0c0010402b0040be),
-      (0x1a81b4683b0a72b004180643a0a72a0d5298b5320a62a00a2008ae, 0x10d320cd1b40303507320c72d0c5350af314cf24c0404c3058570e),
-      (0x1a81b4683b0a72b0e929ca935506454c941909028401280410044e, 0x133324d349cc931cb4394f42bce53bc9301013158020583058570e),
-      (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
-      (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80408024e, 0x133324d349cc931cb4314d42bcc533c93010130c0010402b0040be),
-      (0x1a81b4683b0a72b0e829ca8354a62d4c9298a9028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass29 : rowPass ([6, 13, 19, 24], [6, 5, 3, 10, 12]) := by
-  refine ⟨[(0x1f153d5139447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
-      (0x1f253d523a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931cb401414298050186d00c0d0c0010402600406e),
-      (0x1f153d5139447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
-      (0x1f153d516a86d1a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02cb4014142980501847008070c0010402600406e),
-      (0x1f253d523a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831cb401414298050186d00c0d0c0010402600406e),
-      (0x1f153d516b06d1b0c809828314260940a0802a014200940208022e, 0x18d3b0ed52c0a02cb4014142980501847008070c0010402600406e),
-      (0x1f153d516b06d1b0e811c48320260a0c509825028802280520085e, 0x18d3b0ed52c0a02d07320c72d005050a60140624c0404c30304d0e),
-      (0x1f153d5139447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
-      (0x1f153d513a447124c909829320260a00a1004a014401140310043e, 0x14d0280d49cc931cb40141429c0501c6d00c0d11c0201c30304d0e),
-      (0x1f153d5139447114c909829314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
-      (0x1f153d516a86d1a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02cb4014142980501847008070c0010402600406e),
-      (0x1f153d513a047120c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831cb40141429c0501c6d00c0d11c0201c30304d0e),
-      (0x1f153d516b06d1b0c809828314260940a0802a014200940208022e, 0x18d3b0ed52c0a02cb4014142980501847008070c0010402600406e),
-      (0x1f153d516b06d1b0e811c48320260a0c509825028802280520085e, 0x18d3b0ed52c0a02d07320c72d005050a60140624c0404c30304d0e),
-      (0x1f253d526a86d1a8cc0982c314260940a0802a014200940308023e, 0x14d0280d52c0a02cb401414298050186d00c0d0c0010402600406e),
-      (0x1f153d515b02b0b0ec11c4c320260a00a1004a014401140310043e, 0x14f0280f5340a034b40141429c0501c6d00c0d11c0201c30304d0e),
-      (0x1f153d515b02b0b0ec11c4c320260a00a1004a014401140410044e, 0x14f0280f5340a034b40141429c0501c930101311c0201c30304d0e),
-      (0x1f253d526a86d1a8cc0982c314260940a0802a014200940408024e, 0x14d0280d52c0a02cb4014142980501893010130c0010402600406e),
-      (0x1f253d526a86d1a8cc0982c314260940a0802a014200940408024e, 0x14d0280d52c0a02cb4014142980501893010130c0010402600406e),
-      (0x1f153d516a86d1a8cc0982c314260940a0802a014200940208022e, 0x14d0280d52c0a02cb4014142980501847008070c0010402600406e),
-      (0x1f153d515b02b0b0ec11c4c320260a00a1004a014401140410044e, 0x14f0280f5340a034b40141429c0501c930101311c0201c30304d0e),
-      (0x1f153d516a86d1a8cc0982c314260940a0802a014200940208022e, 0x14d0280d52c0a02cb4014142980501847008070c0010402600406e),
-      (0x1f153d5139447114c909829314260940a0802a014200940308023e, 0x14b0280b2d005050a701407298050186d00c0d0c0010402600406e),
-      (0x1f153d5139447114c809828314260940a0802a014200940308023e, 0x14b0280b2d005050a701407298050186d00c0d0c0010402600406e),
-      (0x1f153d5139447114c809828314260940a0802a014200940408024e, 0x14b0280b2d005050a7014072980501893010130c0010402600406e),
-      (0x1f153d5139447114c809828314260940a0802a014200940408024e, 0x14b0280b2d005050a7014072980501893010130c0010402600406e),
-      (0x1f153d5139447114c809828314260940a0802a014200940308023e, 0x14b0280b2d005050a701407298050186d00c0d0c0010402600406e),
-      (0x1f153d5139447114c809828314260940a0802a014200940408024e, 0x14b0280b2d005050a7014072980501893010130c0010402600406e),
-      (0x1f153d5139447114c909829314260940a0802a014200940308023e, 0x14b0280b2d005050a701407298050186d00c0d0c0010402600406e),
-      (0x1f153d513a047120c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831cb40141429c0501c6d00c0d11c0201c30304d0e),
-      (0x1f253d523a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831cb401414298050186d00c0d0c0010402600406e),
-      (0x1f153d5101060190e811c48320260a0c509825028802280520085e, 0x14b0280b1b40303507320c72d005050a60140624c0404c30304d0e),
-      (0x1f153d513a447124c909829320260a00a1004a014401140410044e, 0x14d0280d49cc931cb40141429c0501c930101311c0201c30304d0e),
-      (0x1f153d5139447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
-      (0x1f253d523a447124c909829314260940a0802a014200940408024e, 0x14b0280b49cc931cb4014142980501893010130c0010402600406e),
-      (0x1f153d5139447114c909829314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass30 : rowPass ([7, 9, 18, 28], [3, 5, 9, 10, 12]) := by
+lemma rowPass15 : rowPass ([7, 9, 18, 28], [3, 5, 9, 10, 12]) := by
   refine ⟨[(0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x2506c9b02d005050a7014072980501847008070ac0102c2600406e),
       (0x16a0ac2a3a447124d509835324260a4c509825014200940308023e, 0x24f6c9af49cc931cb401414298050186d00c0d0ac0102c2600406e),
       (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x24f6c9af2d005050a7014072980501847008070ac0102c2600406e),
@@ -2793,48 +2391,7 @@ lemma rowPass30 : rowPass ([7, 9, 18, 28], [3, 5, 9, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass31 : rowPass ([7, 9, 20, 26], [3, 9, 5, 10, 12]) := by
-  refine ⟨[(0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2d005050a7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124d509835324260a4c509825014200940308023e, 0x2303c4f049cc931cb401414298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2d005050a7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835324260a4c509825014200940208022e, 0x22f3c4ef5340a034b4014142980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a047120d509835320260a0c509825014200940308023e, 0x2303c4f041cc831cb401414298050186d00c0d0ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825014200940208022e, 0x22f3c4ef634ec3b4b4014142980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48354260d4c809828314260940520085e, 0x2303c4f0634ec3b507320c72d005050a60140624c0404c2b304cbe),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2d005050a7014072980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a447124d509835324260a4c809828014401140310043e, 0x22f3c4ef49cc931cb40141429c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940208022e, 0x22f3c4ef2d005050a7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835324260a4c509825014200940208022e, 0x22f3c4ef5340a034b4014142980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a047120d509835324260a4c809828014401140310043e, 0x22f3c4ef41cc831cb40141429c0501c6d00c0d11c0201c2b304cbe),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825014200940208022e, 0x22f3c4ef634ec3b4b4014142980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48354260d4c809828314260940520085e, 0x2303c4f0634ec3b507320c72d005050a60140624c0404c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940308023e, 0x2303c4f05340a034b401414298050186d00c0d0ac0102c2600406e),
-      (0x1ae1b46e5b82b0b96c0ac2c354260d4c809828014401140310043e, 0x22f3c4ef5340a034b40141429c0501c6d00c0d11c0201c2b304cbe),
-      (0x2150c0355d42b0d56c0ac2c354260d4c809828014401140410044e, 0x22f3c4ef5340a034b40141429c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940408024e, 0x2303c4f05340a034b4014142980501893010130ac0102c2600406e),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940408024e, 0x2303c4f05340a034b4014142980501893010130ac0102c2600406e),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940208022e, 0x22f3c4ef5340a034b4014142980501847008070ac0102c2600406e),
-      (0x1ae1b46e5b82b0b96c0ac2c354260d4c809828014401140410044e, 0x22f3c4ef5340a034b40141429c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940208022e, 0x22f3c4ef5340a034b4014142980501847008070ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940308023e, 0x22f3c4ef2d005050a701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940308023e, 0x22f3c4ef2d005050a701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x22f3c4ef2d005050a7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x22f3c4ef2d005050a7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940308023e, 0x22f3c4ef2d005050a701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x22f3c4ef2d005050a7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940308023e, 0x22f3c4ef2d005050a701407298050186d00c0d0ac0102c2600406e),
-      (0x16c0ac2c3a047120d509835324260a4c809828014401140310043e, 0x22f3c4ef41cc831cb40141429c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a3a047120d509835320260a0c509825014200940308023e, 0x2303c4f041cc831cb401414298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a01060190e811c48354260d4c809828314260940520085e, 0x2303c4f01b40303507320c72d005050a60140624c0404c2b304cbe),
-      (0x16c0ac2c3a447124d509835324260a4c809828014401140410044e, 0x22f3c4ef49cc931cb40141429c0501c930101311c0201c2b304cbe),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2d005050a7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124d509835324260a4c509825014200940408024e, 0x2303c4f049cc931cb4014142980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940208022e, 0x22f3c4ef2d005050a7014072980501847008070ac0102c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass32 : rowPass ([7, 10, 17, 28], [5, 3, 9, 10, 12]) := by
+lemma rowPass16 : rowPass ([7, 10, 17, 28], [5, 3, 9, 10, 12]) := by
   refine ⟨[(0x16a0ac2a3c447144e511c45320260a0c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
       (0x16a0ac2a3c447144e911c49324260a4c509825014200940308023e, 0x2303c4f049cc931caf0140f298050186d00c0d0ac0102c2600406e),
       (0x16a0ac2a3c447144e511c45320260a0c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
@@ -2875,7 +2432,7 @@ lemma rowPass32 : rowPass ([7, 10, 17, 28], [5, 3, 9, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass33 : rowPass ([7, 10, 20, 25], [9, 3, 5, 10, 12]) := by
+lemma rowPass17 : rowPass ([7, 10, 20, 25], [9, 3, 5, 10, 12]) := by
   refine ⟨[(0x16a0ac2a3c447144e511c45320260a0c509825014200940208022e, 0x22f3c4ef49cc931ca7014072980501847008070ac0102c2600406e),
       (0x16a0ac2a3c447144e911c49324260a4c509825014200940308023e, 0x2303c4f049cc931d0d3a0ed298050186d00c0d0ac0102c2600406e),
       (0x16a0ac2a3c447144e511c45320260a0c509825014200940208022e, 0x22f3c4ef41cc831ca7014072980501847008070ac0102c2600406e),
@@ -2916,89 +2473,7 @@ lemma rowPass33 : rowPass ([7, 10, 20, 25], [9, 3, 5, 10, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass34 : rowPass ([7, 12, 17, 26], [5, 9, 3, 10, 12]) := by
-  refine ⟨[(0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124d509835324260a4c509825014200940308023e, 0x2303c4f049cc931caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835324260a4c509825014200940208022e, 0x22f3c4ef5340a034af0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a047120d509835320260a0c509825014200940308023e, 0x2303c4f041cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825014200940208022e, 0x22f3c4ef634ec3b4af0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48354260d4c809828314260940520085e, 0x2303c4f0634ec3b507320c72bc0503ca601406260040602b304cbe),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a447124d509835324260a4c809828014401140310043e, 0x22f3c4ef49cc931caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835324260a4c509825014200940208022e, 0x22f3c4ef5340a034af0140f2980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a047120d509835324260a4c809828014401140310043e, 0x22f3c4ef41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825014200940208022e, 0x22f3c4ef634ec3b4af0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48354260d4c809828314260940520085e, 0x2303c4f0634ec3b507320c72bc0503ca601406260040602b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940308023e, 0x2303c4f05340a034af0140f298050186d00c0d0ac0102c2600406e),
-      (0x1ae1b46e5b82b0b96c0ac2c354260d4c809828014401140310043e, 0x22f3c4ef5340a034af0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1f12bcb15c82b0c96c0ac2c354260d4c809828014401140410044e, 0x22f3c4ef5340a034af0140f29c0501c980101811c0201c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940408024e, 0x2303c4f05340a034af0140f2980501898010180ac0102c2600406e),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940408024e, 0x2303c4f05340a034af0140f2980501898010180ac0102c2600406e),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940208022e, 0x22f3c4ef5340a034af0140f2980501847008070ac0102c2600406e),
-      (0x1ae1b46e5b82b0b96c0ac2c354260d4c809828014401140410044e, 0x22f3c4ef5340a034af0140f29c0501c980101811c0201c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940208022e, 0x22f3c4ef5340a034af0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940308023e, 0x22f3c4ef2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940308023e, 0x22f3c4ef2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x22f3c4ef2bc0503ca7014072980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x22f3c4ef2bc0503ca7014072980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940308023e, 0x22f3c4ef2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x22f3c4ef2bc0503ca7014072980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940308023e, 0x22f3c4ef2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16c0ac2c3a047120d509835324260a4c809828014401140310043e, 0x22f3c4ef41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a3a047120d509835320260a0c509825014200940308023e, 0x2303c4f041cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a01060190e811c48354260d4c809828314260940520085e, 0x2303c4f01b40303507320c72bc0503ca601406260040602b304cbe),
-      (0x16c0ac2c3a447124d509835324260a4c809828014401140410044e, 0x22f3c4ef49cc931caf0140f29c0501c980101811c0201c2b304cbe),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124d509835324260a4c509825014200940408024e, 0x2303c4f049cc931caf0140f2980501898010180ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940208022e, 0x22f3c4ef2bc0503ca7014072980501847008070ac0102c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass35 : rowPass ([7, 12, 18, 25], [9, 5, 3, 10, 12]) := by
-  refine ⟨[(0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x2506c9b045cc835ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124d509835324260a4c509825014200940308023e, 0x24f6c9af49cc931d0d3a0ed298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x24f6c9af41cc831ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835324260a4c509825014200940208022e, 0x24f6c9af5340a0350d3a0ed2980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a047120d509835320260a0c509825014200940308023e, 0x24f6c9af45cc835d07320c7298050186d00c0d0ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825014200940208022e, 0x2506c9b0634ec3b517320d72980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48354260d4c809828314260940520085e, 0x2506c9b0634ec3b517320d741cc831ca60140624c0404c2b304cbe),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x2506c9b045cc835ca7014072980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a447124d509835324260a4c809828014401140310043e, 0x24f6c9af49cc931d0d320cd29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940208022e, 0x24f6c9af41cc831ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835324260a4c509825014200940208022e, 0x24f6c9af5340a0350d320cd2980501847008070ac0102c2600406e),
-      (0x16c0ac2c3a047120d509835324260a4c809828014401140310043e, 0x24f6c9af45cc835d07320c729c0501c6d00c0d11c0201c2b304cbe),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825014200940208022e, 0x2506c9b0634ec3b517320d72980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48354260d4c809828314260940520085e, 0x2506c9b0634ec3b517320d741cc831ca60140624c0404c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940308023e, 0x24f6c9af5340a0350d3a0ed298050186d00c0d0ac0102c2600406e),
-      (0x1ae1b46e5b82b0b96c0ac2c354260d4c809828014401140310043e, 0x24f6c9af5340a0350d320cd29c0501c6d00c0d11c0201c2b304cbe),
-      (0x26a24c8a5c82b0c96c0ac2c354260d4c809828014401140410044e, 0x24f6c9af5340a0350d320cd29c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940408024e, 0x24f6c9af5340a0350d320cd2980501893010130ac0102c2600406e),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940408024e, 0x24f6c9af5340a0350d320cd2980501893010130ac0102c2600406e),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940208022e, 0x24f6c9af5340a0350d320cd2980501847008070ac0102c2600406e),
-      (0x1ae1b46e5b82b0b96c0ac2c354260d4c809828014401140410044e, 0x24f6c9af5340a0350d320cd29c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5b02b0b16a0ac2a354260d4c509825014200940208022e, 0x24f6c9af5340a0350d3a0ed2980501847008070ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940308023e, 0x24f6c9af45ce83dca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940308023e, 0x24f6c9af45cc835ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x2506c9b045cc835ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x2506c9b045cc835ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940308023e, 0x24f6c9af45cc835ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940408024e, 0x2506c9b045cc835ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940308023e, 0x24f6c9af45ce83dca701407298050186d00c0d0ac0102c2600406e),
-      (0x16c0ac2c3a047120d509835324260a4c809828014401140310043e, 0x24f6c9af45cc835d07320c729c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a3a047120d509835320260a0c509825014200940308023e, 0x24f6c9af45cc835d07320c7298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a01060190e811c48354260d4c809828314260940520085e, 0x2506c9b045cc835c6d00c0d41cc831ca60140624c0404c2b304cbe),
-      (0x16c0ac2c3a447124d509835324260a4c809828014401140410044e, 0x24f6c9af49cc931d0d320cd29c0501c930101311c0201c2b304cbe),
-      (0x16a0ac2a39447114d509835320260a0c509825014200940208022e, 0x24f6c9af41cc831ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124d509835324260a4c509825014200940408024e, 0x24f6c9af49cc931d0d320cd2980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114d509835324260a4c509825014200940208022e, 0x24f6c9af41cc831ca7014072980501847008070ac0102c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass36 : rowPass ([9, 14, 18, 20], [1, 6, 10, 3, 12]) := by
+lemma rowPass18 : rowPass ([9, 14, 18, 20], [1, 6, 10, 3, 12]) := by
   refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x15402814434c8334b40141429c0501ca60140624c0404c3000410e),
       (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x154028144ccc934d27324c72d005050a60140624c0404c3000410e),
       (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x1540281449cc931d07320c72d005050a701407298050183000410e),
@@ -3039,7 +2514,7 @@ lemma rowPass36 : rowPass ([9, 14, 18, 20], [1, 6, 10, 3, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass37 : rowPass ([9, 14, 18, 21], [9, 6, 10, 3, 12]) := by
+lemma rowPass19 : rowPass ([9, 14, 18, 21], [9, 6, 10, 3, 12]) := by
   refine ⟨[(0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x10d320cd2d0c5350af314cf29cc531c7768db7158020582b0040be),
       (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931cb4314d42bcc533c6d00c0d159a26d82b0040be),
       (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x107320c72d0c5350af314cf29cc531c6d00c0d158020582b0040be),
@@ -3080,48 +2555,7 @@ lemma rowPass37 : rowPass ([9, 14, 18, 21], [9, 6, 10, 3, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass38 : rowPass ([9, 14, 19, 20], [5, 6, 10, 3, 12]) := by
-  refine ⟨[(0x1ac4350c3b047130e511c45320260a0c509825014200940208022e, 0x1545a9742d005050a70140729805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e911c49324260a4c509825014200940308023e, 0x1545a97449cc931cb401414298050187700c17158e23d82600406e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940208022e, 0x1545a9742d005050a70140729805018560081611c0201c2600406e),
-      (0x1ae4350e6a90d428ec11c4c324260a4c509825014200940208022e, 0x1545a9745356a5b4b40141429805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e811c48320260a0c509825014200940308023e, 0x1545a97441cc831cb401414298050187700c17158e23d82600406e),
-      (0x1ae4350e6b10d430ec11c4c320260a0c509825014200940208022e, 0x18d3b0ed5516a5d0b40141429805018560081611c0201c2600406e),
-      (0x1ac4350c6a90d428ec11c4c3a047120c809828314260940520085e, 0x18d3b0ed5516a5d107320c72d005050a60140624c0404c56388f6e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940208022e, 0x1545a9742d005050a70140729805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e911c49324260a4c809828014401140310043e, 0x1546a9b449cc931cb40141429c0501c7700c17158020584700807e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940208022e, 0x1545a9742d005050a70140729805018560081611c0201c2600406e),
-      (0x1ae4350e6a90d428ec11c4c324260a4c509825014200940208022e, 0x1545a9745356a5b4b40141429805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e811c48324260a4c809828014401140310043e, 0x1546a9b441cc831cb40141429c0501c7700c17158020584700807e),
-      (0x1ae4350e6b10d430ec11c4c320260a0c509825014200940208022e, 0x18d3b0ed5516a5d0b40141429805018560081611c0201c2600406e),
-      (0x1ac4350c6a90d428ec11c4c3a047120c809828314260940520085e, 0x18d3b0ed5516a5d107320c72d005050a60140624c0404c56388f6e),
-      (0x1ac4350c6a90d4296c52d4c3b047130c509825014200940308023e, 0x1545a9745356a5b4b401414298050187700c17158e23d82600406e),
-      (0x1ae4350e6a90d4296e62d8e3b047130c809828014401140310043e, 0x1546a9b453daa6bcb40141429c0501c7700c17158020584700807e),
-      (0x26524c856a90d4297562d953b047130c809828014401140410044e, 0x1546a9b453daa6bcb40141429c0501c9301013158020584700807e),
-      (0x1ac4350c6a90d4296c52d4c3b047130c509825014200940408024e, 0x1545a9745356a5b4b401414298050189301013158e23d82600406e),
-      (0x1ac4350c6a90d4296c52d4c3b047130c509825014200940408024e, 0x1545a9745356a5b4b401414298050189301013158e23d82600406e),
-      (0x1ae4350e6a90d4296c52d4c3b047130c509825014200940208022e, 0x1545a9745356a5b4b40141429805018560081611c0201c2600406e),
-      (0x1ae4350e6a90d4296e62d8e3b047130c809828014401140410044e, 0x1546a9b453daa6bcb40141429c0501c9301013158020584700807e),
-      (0x1ae4350e6a90d4296c52d4c3b047130c509825014200940208022e, 0x1545a9745356a5b4b40141429805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940308023e, 0x1545a9742d005050a701407298050187700c17158020582600406e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940308023e, 0x1545a9742d005050a701407298050187700c17158020582600406e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940408024e, 0x1545a9742d005050a701407298050189301013158020582600406e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940408024e, 0x1545a9742d005050a701407298050189301013158020582600406e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940308023e, 0x1545a9742d005050a701407298050187700c17158020582600406e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940408024e, 0x1545a9742d005050a701407298050189301013158020582600406e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940308023e, 0x1545a9742d005050a701407298050187700c17158020582600406e),
-      (0x1aa4350a3b047130e811c48324260a4c809828014401140310043e, 0x1546a9b441cc831cb40141429c0501c7700c17158020584700807e),
-      (0x1aa4350a3b047130e811c48320260a0c509825014200940308023e, 0x1545a97441cc831cb401414298050187700c17158e23d82600406e),
-      (0x1aa4350a3b04713004180643a047120c809828314260940520085e, 0x1545a9741dc0305d07320c72d005050a60140624c0404c56388f6e),
-      (0x1aa4350a3b047130e911c49324260a4c809828014401140410044e, 0x1546a9b449cc931cb40141429c0501c9301013158020584700807e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940208022e, 0x1545a9742d005050a70140729805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e911c49324260a4c509825014200940408024e, 0x1545a97449cc931cb401414298050189301013158e23d82600406e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940208022e, 0x1545a9742d005050a70140729805018560081611c0201c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass39 : rowPass ([10, 12, 17, 22], [4, 9, 10, 3, 12]) := by
+lemma rowPass20 : rowPass ([10, 12, 17, 22], [4, 9, 10, 3, 12]) := by
   refine ⟨[(0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940208022e, 0x14f0280f434c833507320c72bc0503ca701407298050185600816e),
       (0x17552d553c507444e941d09354a62d4c9298a9014200940308023e, 0x14f0280f4ccc934c360041649cc931caf0140f298050187700c17e),
       (0x17552d553c4a72c4e929ca9354a62d4c8298a8014200940208022e, 0x14f0280f0ac0102d07320c72bc0503ca701407298050185600816e),
@@ -3162,7 +2596,7 @@ lemma rowPass39 : rowPass ([10, 12, 17, 22], [4, 9, 10, 3, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass40 : rowPass ([10, 12, 22, 25], [8, 5, 6, 11, 12]) := by
+lemma rowPass21 : rowPass ([10, 12, 22, 25], [8, 5, 6, 11, 12]) := by
   refine ⟨[(0x17552d553c4a72c4e829ca8354a62d4c8298a8014200940208022e, 0x18d3b0ed45cc835d0d320cd41cc831ca701407298050185600816e),
       (0x17552d553c507444e941d09354a62d4c9298a9014200940308023e, 0x18b3b0eb4e0c9360360041649cc931d0d3a0ed298050187700c17e),
       (0x17552d553c4a72c4e929ca9354a62d4c8298a8014200940208022e, 0x18d3b0ed434c8334380041841cc831ca701407298050185600816e),
@@ -3203,7 +2637,7 @@ lemma rowPass40 : rowPass ([10, 12, 22, 25], [8, 5, 6, 11, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass41 : rowPass ([10, 13, 17, 22], [6, 9, 10, 3, 12]) := by
+lemma rowPass22 : rowPass ([10, 13, 17, 22], [6, 9, 10, 3, 12]) := by
   refine ⟨[(0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80208022e, 0x10d320cd2d0c5350af314cf29cc531c56008160c0010402b0040be),
       (0x1750ac353c507444e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931cb4314d42bcc533c6d00c0d0c0010402b0040be),
       (0x1750ac353c4a72c4e929ca9354a62d4c8298a8028200a80208022e, 0x107320c72d0c5350af314cf29cc531c56008160c0010402b0040be),
@@ -3244,7 +2678,7 @@ lemma rowPass41 : rowPass ([10, 13, 17, 22], [6, 9, 10, 3, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass42 : rowPass ([10, 13, 19, 20], [6, 5, 10, 3, 12]) := by
+lemma rowPass23 : rowPass ([10, 13, 19, 20], [6, 5, 10, 3, 12]) := by
   refine ⟨[(0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070ac0102c2600406e),
       (0x16a0ac2a3a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931cb401414298050186d00c0d0ac0102c2600406e),
       (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070ac0102c2600406e),
@@ -3285,7 +2719,7 @@ lemma rowPass42 : rowPass ([10, 13, 19, 20], [6, 5, 10, 3, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass43 : rowPass ([10, 13, 22, 25], [10, 5, 6, 11, 12]) := by
+lemma rowPass24 : rowPass ([10, 13, 22, 25], [10, 5, 6, 11, 12]) := by
   refine ⟨[(0x1750ac353c4a72c4e829ca8354a62d4c8298a8028200a80208022e, 0x117320d7434c8334b4314d429cc531c56008160c0010402b0040be),
       (0x1750ac353c507444e941d09354a62d4c9298a9028200a80308023e, 0x138324d849cc931d0d3a0ed2d0c53506d00c0d0c0010402b0040be),
       (0x1750ac353c4a72c4e929ca9354a62d4c8298a8028200a80208022e, 0x10d320cd41cc831cb4314d429cc531c56008160c0010402b0040be),
@@ -3326,130 +2760,7 @@ lemma rowPass43 : rowPass ([10, 13, 22, 25], [10, 5, 6, 11, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass44 : rowPass ([11, 12, 17, 22], [5, 9, 10, 3, 12]) := by
-  refine ⟨[(0x17552d5539447114d509835320260a0c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
-      (0x17552d553a447124d509835324260a4c509825014200940308023e, 0x14f5a96f49cc931caf0140f298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1aa4350a5d54b554d509835324260a4c509825014200940208022e, 0x14f5a96f5356a5b4af0140f2980501847008070c0010402600406e),
-      (0x17552d553a047120d509835320260a0c509825014200940308023e, 0x14f5a96f41cc831caf0140f298050187700c170c0010402600406e),
-      (0x1ac4350c5d54b554d509835320260a0c509825014200940208022e, 0x18d3b0ed53d6a5bcaf0140f2980501847008070c0010402600406e),
-      (0x1ac4350c5d54b554e811c48354260d4c809828314260940520085e, 0x18d3b0ed53d6a5bd07320c72bc0503ca60140624c0404c30304d0e),
-      (0x17552d5539447114d509835320260a0c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
-      (0x17562d953a447124d509835324260a4c809828014401140310043e, 0x14f6a9af49cc931caf0140f29c0501c7700c1711c0201c30304d0e),
-      (0x17552d5539447114d509835324260a4c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
-      (0x1aa4350a5d54b554d509835324260a4c509825014200940208022e, 0x14f5a96f5356a5b4af0140f2980501847008070c0010402600406e),
-      (0x17562d953a047120d509835324260a4c809828014401140310043e, 0x14f6a9af41cc831caf0140f29c0501c7700c1711c0201c30304d0e),
-      (0x1ac4350c5d54b554d509835320260a0c509825014200940208022e, 0x18d3b0ed53d6a5bcaf0140f2980501847008070c0010402600406e),
-      (0x1ac4350c5d54b554e811c48354260d4c809828314260940520085e, 0x18d3b0ed53d6a5bd07320c72bc0503ca60140624c0404c30304d0e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940308023e, 0x14f5a96f5356a5b4af0140f298050187700c170c0010402600406e),
-      (0x1ae4350e5d58b6556e62d8e354260d4c809828014401140310043e, 0x1546a9b453daa6bcaf0140f29c0501c7700c1711c0201c30304d0e),
-      (0x1f12bcb15d58b6557262d92354260d4c809828014401140410044e, 0x1546a9b453daa6bcaf0140f29c0501c930101311c0201c30304d0e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940408024e, 0x14f5a96f5356a5b4af0140f2980501893010130c0010402600406e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940408024e, 0x14f5a96f5356a5b4af0140f2980501893010130c0010402600406e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940208022e, 0x14f5a96f5356a5b4af0140f2980501847008070c0010402600406e),
-      (0x1ae4350e5d58b6556e62d8e354260d4c809828014401140410044e, 0x1546a9b453daa6bcaf0140f29c0501c930101311c0201c30304d0e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940208022e, 0x14f5a96f5356a5b4af0140f2980501847008070c0010402600406e),
-      (0x17552d5539447114d509835324260a4c509825014200940308023e, 0x14f5a96f2bc0503ca701407298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940308023e, 0x14f5a96f2bc0503ca701407298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940408024e, 0x14f5a96f2bc0503ca7014072980501893010130c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940408024e, 0x14f5a96f2bc0503ca7014072980501893010130c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940308023e, 0x14f5a96f2bc0503ca701407298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940408024e, 0x14f5a96f2bc0503ca7014072980501893010130c0010402600406e),
-      (0x17552d5539447114d509835324260a4c509825014200940308023e, 0x14f5a96f2bc0503ca701407298050187700c170c0010402600406e),
-      (0x17562d953a047120d509835324260a4c809828014401140310043e, 0x14f6a9af41cc831caf0140f29c0501c7700c1711c0201c30304d0e),
-      (0x17552d553a047120d509835320260a0c509825014200940308023e, 0x14f5a96f41cc831caf0140f298050187700c170c0010402600406e),
-      (0x17552d5501060190e811c48354260d4c809828314260940520085e, 0x14f5a96f1dc0305d07320c72bc0503ca60140624c0404c30304d0e),
-      (0x17562d953a447124d509835324260a4c809828014401140410044e, 0x14f6a9af49cc931caf0140f29c0501c930101311c0201c30304d0e),
-      (0x17552d5539447114d509835320260a0c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e),
-      (0x17552d553a447124d509835324260a4c509825014200940408024e, 0x14f5a96f49cc931caf0140f2980501893010130c0010402600406e),
-      (0x17552d5539447114d509835324260a4c509825014200940208022e, 0x14f5a96f2bc0503ca7014072980501847008070c0010402600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass45 : rowPass ([11, 12, 18, 21], [9, 5, 10, 3, 12]) := by
-  refine ⟨[(0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8c809828314260940a0802a014200940208022e, 0x18d5b16d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8e811c48320260a0c509825028802280520085e, 0x18d5b16d52c0a02d07320c72bc0503ca60140624c0404c2b304cbe),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d49cc931caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8c909829314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1ac1b46c5a82b0a8c809828314260940a0802a014200940208022e, 0x18d5b16d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x1ac1b46c5a82b0a8d509835320260a0c509825028802280520085e, 0x18d5b16d52c0a02d07320c72bc0503ca60140624c0404c2b304cbe),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940308023e, 0x14d0280d52c0a02caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16e0ac2e5b02b0b0d509835320260a00a1004a014401140310043e, 0x154028145340a034af0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x1720ac325b02b0b0d509835320260a00a1004a014401140410044e, 0x154028145340a034af0140f29c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501893010130ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940408024e, 0x14d0280d52c0a02caf0140f2980501893010130ac0102c2600406e),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16e0ac2e5b02b0b0d509835320260a00a1004a014401140410044e, 0x154028145340a034af0140f29c0501c930101311c0201c2b304cbe),
-      (0x1aa1b46a5a82b0a8d509835314260940a0802a014200940208022e, 0x14d0280d52c0a02caf0140f2980501847008070ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940408024e, 0x14b0280b2bc0503ca7014072980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940308023e, 0x14b0280b2bc0503ca701407298050186d00c0d0ac0102c2600406e),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140310043e, 0x14d0280d41cc831caf0140f29c0501c6d00c0d11c0201c2b304cbe),
-      (0x16a0ac2a3a047120c809828314260940a0802a014200940308023e, 0x14b0280b41cc831caf0140f298050186d00c0d0ac0102c2600406e),
-      (0x16a0ac2a3a047120d509835320260a0c509825028802280520085e, 0x14b0280b1b40303507320c72bc0503ca60140624c0404c2b304cbe),
-      (0x16c0ac2c354260d4c909829320260a00a1004a014401140410044e, 0x14d0280d49cc931caf0140f29c0501c930101311c0201c2b304cbe),
-      (0x16a0ac2a39447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e),
-      (0x16a0ac2a3a447124c909829314260940a0802a014200940408024e, 0x14b0280b49cc931caf0140f2980501893010130ac0102c2600406e),
-      (0x16a0ac2a39447114c909829314260940a0802a014200940208022e, 0x14b0280b2bc0503ca7014072980501847008070ac0102c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass46 : rowPass ([11, 12, 22, 25], [9, 5, 6, 11, 12]) := by
-  refine ⟨[(0x17552d5539447114d509835320260a0c509825014200940208022e, 0x18d3b0ed45cc835ca7014072980501847008070c0010402600406e),
-      (0x17552d553a447124d509835324260a4c509825014200940308023e, 0x18b3b0eb49cc931d0d3a0ed298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940208022e, 0x18d3b0ed41cc831ca7014072980501847008070c0010402600406e),
-      (0x1aa4350a5d54b554d509835324260a4c509825014200940208022e, 0x18b3b0eb5356a5b50d3a0ed2980501847008070c0010402600406e),
-      (0x17552d553a047120d509835320260a0c509825014200940308023e, 0x18b3b0eb45cc835d07320c7298050187700c170c0010402600406e),
-      (0x1ac4350c5d54b554d509835320260a0c509825014200940208022e, 0x18d3b0ed62cec3ad17320d72980501847008070c0010402600406e),
-      (0x1ac4350c5d54b554e811c48354260d4c809828314260940520085e, 0x18d3b0ed62cec3ad17320d741cc831ca60140624c0404c30304d0e),
-      (0x17552d5539447114d509835320260a0c509825014200940208022e, 0x18d3b0ed45cc835ca7014072980501847008070c0010402600406e),
-      (0x17562d953a447124d509835324260a4c809828014401140310043e, 0x18b3b0eb49cc931d0d320cd29c0501c7700c1711c0201c30304d0e),
-      (0x17552d5539447114d509835324260a4c509825014200940208022e, 0x18d3b0ed41cc831ca7014072980501847008070c0010402600406e),
-      (0x1aa4350a5d54b554d509835324260a4c509825014200940208022e, 0x18b3b0eb5356a5b50d320cd2980501847008070c0010402600406e),
-      (0x17562d953a047120d509835324260a4c809828014401140310043e, 0x18b3b0eb45cc835d07320c729c0501c7700c1711c0201c30304d0e),
-      (0x1ac4350c5d54b554d509835320260a0c509825014200940208022e, 0x18d3b0ed62cec3ad17320d72980501847008070c0010402600406e),
-      (0x1ac4350c5d54b554e811c48354260d4c809828314260940520085e, 0x18d3b0ed62cec3ad17320d741cc831ca60140624c0404c30304d0e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940308023e, 0x18b3b0eb5356a5b50d3a0ed298050187700c170c0010402600406e),
-      (0x1ae4350e5d58b6556e62d8e354260d4c809828014401140310043e, 0x18b3b0eb551aa6d10d320cd29c0501c7700c1711c0201c30304d0e),
-      (0x27124c915d58b6557262d92354260d4c809828014401140410044e, 0x18b3b0eb551aa6d10d320cd29c0501c930101311c0201c30304d0e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940408024e, 0x18b3b0eb5356a5b50d320cd2980501893010130c0010402600406e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940408024e, 0x18b3b0eb5356a5b50d320cd2980501893010130c0010402600406e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940208022e, 0x18b3b0eb5356a5b50d320cd2980501847008070c0010402600406e),
-      (0x1ae4350e5d58b6556e62d8e354260d4c809828014401140410044e, 0x18b3b0eb551aa6d10d320cd29c0501c930101311c0201c30304d0e),
-      (0x1aa4350a5d54b5556c52d4c354260d4c509825014200940208022e, 0x18b3b0eb5356a5b50d3a0ed2980501847008070c0010402600406e),
-      (0x17552d5539447114d509835324260a4c509825014200940308023e, 0x18b3b0eb45ce83dca701407298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940308023e, 0x18b3b0eb45cc835ca701407298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940408024e, 0x18b3b0eb45cc835ca7014072980501893010130c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940408024e, 0x18b3b0eb45cc835ca7014072980501893010130c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940308023e, 0x18b3b0eb45cc835ca701407298050187700c170c0010402600406e),
-      (0x17552d5539447114d509835320260a0c509825014200940408024e, 0x18b3b0eb45cc835ca7014072980501893010130c0010402600406e),
-      (0x17552d5539447114d509835324260a4c509825014200940308023e, 0x18b3b0eb45ce83dca701407298050187700c170c0010402600406e),
-      (0x17562d953a047120d509835324260a4c809828014401140310043e, 0x18b3b0eb45cc835d07320c729c0501c7700c1711c0201c30304d0e),
-      (0x17552d553a047120d509835320260a0c509825014200940308023e, 0x18b3b0eb45cc835d07320c7298050187700c170c0010402600406e),
-      (0x17552d5501060190e811c48354260d4c809828314260940520085e, 0x18b3b0eb45cc835c7700c1741cc831ca60140624c0404c30304d0e),
-      (0x17562d953a447124d509835324260a4c809828014401140410044e, 0x18b3b0eb49cc931d0d320cd29c0501c930101311c0201c30304d0e),
-      (0x17552d5539447114d509835320260a0c509825014200940208022e, 0x18d3b0ed41cc831ca7014072980501847008070c0010402600406e),
-      (0x17552d553a447124d509835324260a4c509825014200940408024e, 0x18b3b0eb49cc931d0d320cd2980501893010130c0010402600406e),
-      (0x17552d5539447114d509835324260a4c509825014200940208022e, 0x18d3b0ed41cc831ca7014072980501847008070c0010402600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass47 : rowPass ([11, 13, 22, 24], [3, 5, 6, 11, 12]) := by
+lemma rowPass25 : rowPass ([11, 13, 22, 24], [3, 5, 6, 11, 12]) := by
   refine ⟨[(0x2120c03239447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
       (0x2110c0313a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931cb401414298050186d00c0d0c0010402600406e),
       (0x2120c03239447114c809828314260940a0802a014200940208022e, 0x14b0280b2d005050a7014072980501847008070c0010402600406e),
@@ -3490,7 +2801,7 @@ lemma rowPass47 : rowPass ([11, 13, 22, 24], [3, 5, 6, 11, 12]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass48 : rowPass ([14, 18, 20, 25], [8, 3, 5, 9, 14]) := by
+lemma rowPass26 : rowPass ([14, 18, 20, 25], [8, 3, 5, 9, 14]) := by
   refine ⟨[(0x1ac4350c3b0a72b0e829ca8354a62d4c8298a8014200940208022e, 0x1870300749cc931d0d320cd29c0501ca60140624c0404c3000410e),
       (0x1aa4350a3b107430e941d09354a62d4c9298a9014200940308023e, 0x18b3b0eb4ccc934d27324c7434e83b4a60140624c0404c3000410e),
       (0x1aa4350a3b0a72b0e929ca9354a62d4c8298a8014200940208022e, 0x1870300749cc931d0d320cd41cc831ca701407298050183000410e),
@@ -3531,7 +2842,7 @@ lemma rowPass48 : rowPass ([14, 18, 20, 25], [8, 3, 5, 9, 14]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass49 : rowPass ([14, 18, 21, 25], [12, 3, 5, 9, 14]) := by
+lemma rowPass27 : rowPass ([14, 18, 21, 25], [12, 3, 5, 9, 14]) := by
   refine ⟨[(0x1a81b4683b0a72b0e829ca8354a62d4c8298a8028200a80208022e, 0x127324c7434c8334af314cf29cc531c7768db7158020582b0040be),
       (0x1a81b4683b107430e941d09354a62d4c9298a9028200a80308023e, 0x133324d349cc931d0d3a0ed2bcc533c6d00c0d159a26d82b0040be),
       (0x1a81b4683b0a72b0e929ca9354a62d4c8298a8028200a80208022e, 0x10d320cd41cc831caf314cf29cc531c6d00c0d158020582b0040be),
@@ -3572,48 +2883,7 @@ lemma rowPass49 : rowPass ([14, 18, 21, 25], [12, 3, 5, 9, 14]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass50 : rowPass ([14, 19, 20, 25], [10, 3, 5, 9, 14]) := by
-  refine ⟨[(0x1ac4350c3b047130e511c45320260a0c509825014200940208022e, 0x18d3b0ed49cc931ca70140729805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e911c49324260a4c509825014200940308023e, 0x18b3b0eb49cc931d0d3a0ed298050187700c17158e23d82600406e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940208022e, 0x18d3b0ed41cc831ca70140729805018560081611c0201c2600406e),
-      (0x1ae4350e6a90d428ec11c4c324260a4c509825014200940208022e, 0x18b3b0eb5356a5b50d3a0ed29805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e811c48320260a0c509825014200940308023e, 0x62cec3ad07320c7298050187700c17158e23d82600406c),
-      (0x1ae4350e6b10d430ec11c4c320260a0c509825014200940208022e, 0x634ec3b58b3b0eb29805018560081611c0201c2600406c),
-      (0x1ac4350c6a90d428ec11c4c3a047120c809828314260940520085e, 0x634ec3b58b3b0eb41cc831ca60140624c0404c56388f6c),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940208022e, 0x18d3b0ed49cc931ca70140729805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e911c49324260a4c809828014401140310043e, 0x18b3b0eb49cc931d0d320cd29c0501c7700c17158020584700807e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940208022e, 0x18d3b0ed41cc831ca70140729805018560081611c0201c2600406e),
-      (0x1ae4350e6a90d428ec11c4c324260a4c509825014200940208022e, 0x18b3b0eb5356a5b50d320cd29805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e811c48324260a4c809828014401140310043e, 0x62cec3ad07320c729c0501c7700c17158020584700807c),
-      (0x1ae4350e6b10d430ec11c4c320260a0c509825014200940208022e, 0x634ec3b58b3b0eb29805018560081611c0201c2600406c),
-      (0x1ac4350c6a90d428ec11c4c3a047120c809828314260940520085e, 0x634ec3b58b3b0eb41cc831ca60140624c0404c56388f6c),
-      (0x1ac4350c6a90d4296c52d4c3b047130c509825014200940308023e, 0x18b3b0eb5356a5b50d3a0ed298050187700c17158e23d82600406e),
-      (0x1ae4350e6a90d4296e62d8e3b047130c809828014401140310043e, 0x18b3b0eb53daa6bd0d320cd29c0501c7700c17158020584700807e),
-      (0x26524c856a90d4297562d953b047130c809828014401140410044e, 0x18b3b0eb53daa6bd0d320cd29c0501c9301013158020584700807e),
-      (0x1ac4350c6a90d4296c52d4c3b047130c509825014200940408024e, 0x18b3b0eb5356a5b50d320cd298050189301013158e23d82600406e),
-      (0x1ac4350c6a90d4296c52d4c3b047130c509825014200940408024e, 0x18b3b0eb5356a5b50d320cd298050189301013158e23d82600406e),
-      (0x1ae4350e6a90d4296c52d4c3b047130c509825014200940208022e, 0x18b3b0eb5356a5b50d320cd29805018560081611c0201c2600406e),
-      (0x1ae4350e6a90d4296e62d8e3b047130c809828014401140410044e, 0x18b3b0eb53daa6bd0d320cd29c0501c9301013158020584700807e),
-      (0x1ae4350e6a90d4296c52d4c3b047130c509825014200940208022e, 0x18b3b0eb5356a5b50d3a0ed29805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940308023e, 0x18b3b0eb44ce83cca701407298050187700c17158020582600406e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940308023e, 0x18b3b0eb44cc834ca701407298050187700c17158020582600406e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940408024e, 0x22f3c4ef62cec3aca701407298050189301013158020582600406e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940408024e, 0x18b3b0eb4cce93cca701407298050189301013158020582600406e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940308023e, 0x18b3b0eb44cc834ca701407298050187700c17158020582600406e),
-      (0x1ac4350c3b047130e511c45320260a0c509825014200940408024e, 0x18b3b0eb4ccc934ca701407298050189301013158020582600406e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940308023e, 0x18b3b0eb44ce83cca701407298050187700c17158020582600406e),
-      (0x1aa4350a3b047130e811c48324260a4c809828014401140310043e, 0x62cec3ad07320c729c0501c7700c17158020584700807c),
-      (0x1aa4350a3b047130e811c48320260a0c509825014200940308023e, 0x62cec3ad07320c7298050187700c17158e23d82600406c),
-      (0x1aa4350a3b04713004180643a047120c809828314260940520085e, 0x62cec3ac7700c1741cc831ca60140624c0404c56388f6c),
-      (0x1aa4350a3b047130e911c49324260a4c809828014401140410044e, 0x18b3b0eb49cc931d0d320cd29c0501c9301013158020584700807e),
-      (0x1aa4350a3b047130e511c45320260a0c509825014200940208022e, 0x18d3b0ed41cc831ca70140729805018560081611c0201c2600406e),
-      (0x1aa4350a3b047130e911c49324260a4c509825014200940408024e, 0x18b3b0eb49cc931d0d320cd298050189301013158e23d82600406e),
-      (0x1aa4350a3b047130e511c45324260a4c509825014200940208022e, 0x18d3b0ed41cc831ca70140729805018560081611c0201c2600406e)], ?_⟩
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-set_option maxRecDepth 100000 in
-lemma rowPass51 : rowPass ([14, 19, 21, 24], [6, 3, 5, 9, 14]) := by
+lemma rowPass28 : rowPass ([14, 19, 21, 24], [6, 3, 5, 9, 14]) := by
   refine ⟨[(0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
       (0x1f22bcb23a447124c909829314260940a0802a014200940308023e, 0x14b0280b49cc931caf0140f298050186d00c0d158e23d82600406e),
       (0x1f12bcb139447114c809828314260940a0802a014200940208022e, 0x14b0280b2bc0503ca70140729805018560081611c0201c2600406e),
@@ -3654,7 +2924,7 @@ lemma rowPass51 : rowPass ([14, 19, 21, 24], [6, 3, 5, 9, 14]) := by
 
 set_option maxHeartbeats 0 in
 set_option maxRecDepth 100000 in
-lemma rowPass52 : rowPass ([14, 22, 27, 29], [12, 7, 11, 13, 14]) := by
+lemma rowPass29 : rowPass ([14, 22, 27, 29], [12, 7, 11, 13, 14]) := by
   refine ⟨[(0xf129cb13a0a72a0d5298b5320a62a00a0802a014200940208022e, 0x14b0280b434c8334a701407298050187798e77158020583000410e),
       (0xf141d113a507424d5298b5324a62a40a0802a014200940308023e, 0x14b0280b4ccc934d27324c7298050187700c1715a629d83000410e),
       (0xf129cb13a4a72a4d5298b5320a62a00a0802a014200940208022e, 0x14b0280b41cc831ca701407298050189899278158020583000410e),
@@ -3693,10 +2963,10 @@ lemma rowPass52 : rowPass ([14, 22, 27, 29], [12, 7, 11, 13, 14]) := by
       (0xf129cb13a0a72a0d5298b5324a62a40a0802a014200940208022e, 0x14b0280b41cc831ca701407298050187700c17158020583000410e)], ?_⟩
   decide +kernel
 
-lemma passRows : ∀ r ∈ rowsByte, rowPass r := by
-  simp only [rowsByte,List.mem_cons,List.not_mem_nil,or_false]
+lemma passRows : ∀ r ∈ rowsRepsByte, rowPass r := by
+  simp only [rowsRepsByte,List.mem_cons,List.not_mem_nil,or_false]
   intro r h
-  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact rowPass0
   · exact rowPass1
   · exact rowPass2
@@ -3727,39 +2997,24 @@ lemma passRows : ∀ r ∈ rowsByte, rowPass r := by
   · exact rowPass27
   · exact rowPass28
   · exact rowPass29
-  · exact rowPass30
-  · exact rowPass31
-  · exact rowPass32
-  · exact rowPass33
-  · exact rowPass34
-  · exact rowPass35
-  · exact rowPass36
-  · exact rowPass37
-  · exact rowPass38
-  · exact rowPass39
-  · exact rowPass40
-  · exact rowPass41
-  · exact rowPass42
-  · exact rowPass43
-  · exact rowPass44
-  · exact rowPass45
-  · exact rowPass46
-  · exact rowPass47
-  · exact rowPass48
-  · exact rowPass49
-  · exact rowPass50
-  · exact rowPass51
-  · exact rowPass52
 
-lemma complete : ∀ r ∈ rowsByte, ∀ c ∈ colsByte,
+lemma complete : ∀ r ∈ rowsRepsByte, ∀ c ∈ colsByte,
     possible 3 (byteFrom r c) 255 targetWord 2512702 = false := by
   intro r hr c hc
   obtain ⟨entries,pass⟩ := passRows r hr
-  exact testRow_sound r hr entries pass c hc
+  exact testRow_sound r (repRow_mem r hr) entries pass c hc
 
 theorem exactNegation :
     ¬ ∃ gs : List (Gate Cell), gs.length ≤ 7 ∧ target ∈ gs.foldl step oneSided :=
-  noSevenFromNumerical complete
+  by
+    apply reduced_certificates
+    intro r hm c hn
+    rw [←repRow_fst] at hm
+    rw [←col_fst] at hn
+    obtain ⟨a,aIn,rfl⟩ := List.mem_map.mp hm
+    obtain ⟨b,bIn,rfl⟩ := List.mem_map.mp hn
+    exact ⟨byteFrom a b, encodedFrom a b (row_codes a (repRow_mem a aIn)) (col_codes b bIn),
+      complete a aIn b bIn⟩
 
 end PEqualNP.Outside.L_meta_61449_aux
 
