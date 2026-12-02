@@ -503,25 +503,6 @@ end Por
 
 section Lists
 
-theorem all_first {β : Type} (L : List β) (f : β → Bool) (c : ℕ)
-    (h1 : (L.take c).all f = true) (h2 : (L.drop c).all f = true) : L.all f = true := by
-  rw [← List.take_append_drop c L, List.all_append, h1, h2]; rfl
-
-theorem all_next {β : Type} (L : List β) (f : β → Bool) (s c : ℕ)
-    (h1 : ((L.drop s).take c).all f = true) (h2 : (L.drop (s + c)).all f = true) :
-    (L.drop s).all f = true := by
-  have h2' : ((L.drop s).drop c).all f = true := by rwa [List.drop_drop]
-  rw [← List.take_append_drop c (L.drop s), List.all_append, h1, h2']; rfl
-
-theorem all_map_eq {α β : Type} (L : List α) (g : α → β) (f : β → Bool)
-    (h : (L.map g).all f = true) : L.all (fun x => f (g x)) = true := by
-  simpa [List.all_map] using h
-
-theorem ball_nil {α : Type} {P : α → Prop} : ∀ x ∈ ([] : List α), P x := fun _ h => nomatch h
-
-theorem ball_cons {α : Type} {P : α → Prop} {a : α} {l : List α} (ha : P a) (hl : ∀ x ∈ l, P x) :
-    ∀ x ∈ a :: l, P x := fun _ h => (List.mem_cons.mp h).elim (fun e => e ▸ ha) (hl _)
-
 theorem singleton_list_map {α : Type} {f : α → ℕ} {goal : ℕ} {ws : List α}
     (hn : (ws.map f).Nodup) (hs : (ws.map f).toFinset = {goal}) :
     ∃ a, ws = [a] ∧ f a = goal := by
@@ -577,9 +558,6 @@ lemma laneVal_zero (x : ℕ) : laneVal x 0 = x % 32 := by rw [laneVal_eq]; simp
 
 lemma laneVal_succ (x l : ℕ) : laneVal x (l + 1) = laneVal (x / 32) l := by
   rw [laneVal_eq, laneVal_eq, Nat.div_div_eq_div_mul, Nat.pow_succ, Nat.mul_comm]
-
-lemma laneVal_lt64 (x l : ℕ) : laneVal x l < 32 := by
-  rw [laneVal_eq]; exact Nat.mod_lt _ (by decide)
 
 lemma laneVal_eq_zero_of_lt {x L l : ℕ} (hx : x < 32 ^ L) (hl : L ≤ l) : laneVal x l = 0 := by
   rw [laneVal_eq]
@@ -669,24 +647,6 @@ def packedGuard : ℕ → ℕ
 def packedBInit (K : ℕ) : List (ℕ × ℕ) → ℕ
   | [] => 0
   | (_, lb) :: rest => (16 + K - lb) + 32 * packedBInit K rest
-
-lemma packedGuard_lt (L : ℕ) : packedGuard L < 32 ^ L := by
-  induction L with
-  | zero => decide
-  | succ L ih =>
-    unfold packedGuard; rw [Nat.pow_succ, Nat.mul_comm]; omega
-
-lemma laneVal_packedGuard (L l : ℕ) (hl : l < L) : laneVal (packedGuard L) l = 16 := by
-  induction L generalizing l with
-  | zero => omega
-  | succ L ih =>
-    unfold packedGuard
-    cases l with
-    | zero => rw [laneVal_zero]; omega
-    | succ l =>
-      rw [laneVal_succ]
-      have hdiv : (16 + 32 * packedGuard L) / 32 = packedGuard L := by omega
-      rw [hdiv]; exact ih l (Nat.lt_of_succ_lt_succ hl)
 
 lemma laneVal_guard_iff : ∀ (L x : ℕ), x < 32 ^ L →
     (x &&& packedGuard L = packedGuard L ↔ ∀ l < L, 16 ≤ laneVal x l) := by
@@ -825,7 +785,6 @@ lemma restrict_xor {M M' : ℕ} (hsub : M' &&& M = M') (a : ℕ) : (M ^^^ a) &&&
   simp only [Nat.testBit_land, Nat.testBit_xor] at hm ⊢
   revert hm; cases M'.testBit r <;> cases M.testBit r <;> cases a.testBit r <;> simp
 
-lemma land_self_of_sub {M x : ℕ} (h : x &&& M = x) : x &&& M = x := h
 lemma lor_M_of_sub {M x : ℕ} (h : x &&& M = x) : x ||| M = M := by
   apply Nat.eq_of_testBit_eq; intro r
   have hm := congrArg (fun n => n.testBit r) h
@@ -1776,14 +1735,6 @@ lemma bonus_binary {initial : ℕ → Finset ℕ} {lanes : List (ℕ × ℕ)} {b
       ∀ av : Finset ℕ, initial area ⊆ av → inAvailM area av (a.tt &&& area) →
         inAvailM area av (b.tt &&& area) → inAvailM area av (z &&& area)) := by
   simpa using hgood balance z a (some b)
-
-lemma bonus_unary {initial : ℕ → Finset ℕ} {lanes : List (ℕ × ℕ)} {bonus : GateBonus}
-    (hgood : justifyBonus initial lanes bonus) (balance z : ℕ) (a : W) :
-    bitLane (bonus balance z a none) lanes.length (fun l =>
-      let area := (lanes.getD l (0, 0)).1
-      laneVal a.c l = 0 ∧
-      ∀ av : Finset ℕ, initial area ⊆ av → inAvailM area av (a.tt &&& area) → inAvailM area av (z &&& area)) := by
-  simpa using hgood balance z a none
 
 def laneAlias (area z : ℕ) (a : W) (b : Option W) : Bool :=
   let out := Nat.land z area
@@ -3714,16 +3665,6 @@ def NM : ℕ := 36
 def CELL_FULL : ℕ := 68719476735
 def TARGET_FULL : ℕ := 1477437869
 
-lemma hCELL_def : CELL_FULL = 2 ^ NM - 1 := by decide +kernel
-
-lemma testBit_CELL (r : ℕ) : CELL_FULL.testBit r = decide (r < NM) := by
-  rw [hCELL_def, Nat.testBit_two_pow_sub_one]
-
-def allCells : List (Fin 6 × Fin 6) := [(0,0),(0,1),(0,2),(0,3),(0,4),(0,5),(1,0),(1,1),(1,2),(1,3),(1,4),(1,5),(2,0),(2,1),(2,2),(2,3),(2,4),(2,5),(3,0),(3,1),(3,2),(3,3),(3,4),(3,5),(4,0),(4,1),(4,2),(4,3),(4,4),(4,5),(5,0),(5,1),(5,2),(5,3),(5,4),(5,5)]
-def oneRow (p : Fin 6 × Fin 6) : List Bool := PEqualNP.Represents.oneEach p.1 p.2
-def X_FULL : List (List Bool) := allCells.map oneRow
-def INP_ALL : List ℕ := [63, 4032, 258048, 16515072, 1056964608, 67645734912, 1090785345, 2181570690, 4363141380, 8726282760, 17452565520, 34905131040]
-
 variable (rawBank : List ℕ)
 
 def avM (M : ℕ) : Finset ℕ := (rawBank.map (· &&& M)).toFinset.filter (fun w => w ≠ 0 ∧ w ≠ M)
@@ -3818,15 +3759,6 @@ def checkW (M : ℕ) (pairs : List (ℕ × ℕ)) (lanes : List (ℕ × ℕ)) (w 
   Nat.beq w.a (packFlatA w.tt lanes) && Nat.beq w.b (packFlatB w.tt lanes) &&
   Nat.beq w.c (Nat.lor w.a w.b)
 
-def mkW (pairs : List (ℕ × ℕ)) (lanes : List (ℕ × ℕ)) (w : ℕ) : W :=
-  let lo := loOf pairs w
-  let hi := hiOf pairs w
-  let s1 := Nat.xor lo hi
-  let s0 := Nat.land lo s1
-  let a := packFlatA w lanes
-  let b := packFlatB w lanes
-  ⟨w, lo, hi, s0, s1, a, b, Nat.lor a b⟩
-
 def dedupNat : List ℕ → List ℕ → List ℕ
   | [], acc => acc.reverse
   | x :: xs, acc => if acc.contains x then dedupNat xs acc else dedupNat xs (x :: acc)
@@ -3843,11 +3775,6 @@ lemma scopePairs_valid (M target : ℕ) : ∀ pq ∈ scopePairs M target,
     M.testBit pq.2 = true ∧ target.testBit pq.2 = false := by
   intro pq h
   exact valid_mkPairs M target (List.range NM) _ (List.mem_filter.mp h).1
-
-def mkInpw (M target : ℕ) (lanes : List (ℕ × ℕ)) : List W :=
-  let pairs := scopePairs M target
-  let rawWords := (rawBank.map (fun x => Nat.land x M)).filter (fun y => !Nat.beq y 0 && !Nat.beq y M)
-  (dedupNat rawWords []).map (mkW pairs lanes)
 
 def checkNode (M target ngoal m60 guard binit K : ℕ) (lanes : List (ℕ × ℕ)) (inpw : List W) : Bool :=
   let pairs := scopePairs M target
@@ -4503,7 +4430,30 @@ set_option maxHeartbeats 0 in
 lemma wordsValidV0d1 : checkNode rawV0 0x175c05d7 0x100c0185 0x7500452 0x7fffffffffffffff 528 593 9 lanesV0d1 wordsV0d1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma impossibleV0d1 : rootsV0d1.all rejectedV0d1 = true := by decide +kernel
+lemma rootV0d1Part0 : ((rootsV0d1.drop 0).take 1).all rejectedV0d1 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV0d1Part1 : ((rootsV0d1.drop 1).take 1).all rejectedV0d1 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV0d1Part2 : ((rootsV0d1.drop 2).take 1).all rejectedV0d1 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV0d1Part3 : ((rootsV0d1.drop 3).take 1).all rejectedV0d1 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV0d1Part4 : (rootsV0d1.drop 4).all rejectedV0d1 = true := by decide +kernel
+
+lemma impossibleV0d1 : rootsV0d1.all rejectedV0d1 = true := by
+  have h3 := allFromSlice rejectedV0d1 rootsV0d1 3 1 rootV0d1Part3 rootV0d1Part4
+  have h2 := allFromSlice rejectedV0d1 rootsV0d1 2 1 rootV0d1Part2 h3
+  have h1 := allFromSlice rejectedV0d1 rootsV0d1 1 1 rootV0d1Part1 h2
+  have h0 := allFromSlice rejectedV0d1 rootsV0d1 0 1 rootV0d1Part0 h1
+  simpa only [List.drop_zero] using h0
 lemma floorV0d1 : SubRefute rawV0 0x175c05d7 9 := by
   apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV0d1) wordsValidV0d1
   · intro p hp
@@ -4526,7 +4476,30 @@ set_option maxHeartbeats 0 in
 lemma wordsValidV10 : checkNode rawV10 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 528 594 9 lanesV10 wordsV10 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma impossibleV10 : rootsV10.all rejectedV10 = true := by decide +kernel
+lemma rootV10Part0 : ((rootsV10.drop 0).take 1).all rejectedV10 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV10Part1 : ((rootsV10.drop 1).take 1).all rejectedV10 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV10Part2 : ((rootsV10.drop 2).take 1).all rejectedV10 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV10Part3 : ((rootsV10.drop 3).take 1).all rejectedV10 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV10Part4 : (rootsV10.drop 4).all rejectedV10 = true := by decide +kernel
+
+lemma impossibleV10 : rootsV10.all rejectedV10 = true := by
+  have h3 := allFromSlice rejectedV10 rootsV10 3 1 rootV10Part3 rootV10Part4
+  have h2 := allFromSlice rejectedV10 rootsV10 2 1 rootV10Part2 h3
+  have h1 := allFromSlice rejectedV10 rootsV10 1 1 rootV10Part1 h2
+  have h0 := allFromSlice rejectedV10 rootsV10 0 1 rootV10Part0 h1
+  simpa only [List.drop_zero] using h0
 lemma floorV10 : SubRefute rawV10 0x1d74075d 9 := by
   apply prove_submat rawV10 (noBonus_good (avM rawV10) lanesV10) wordsValidV10
   · intro p hp
@@ -4549,7 +4522,30 @@ set_option maxHeartbeats 0 in
 lemma wordsValidV11 : checkNode rawV11 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 528 593 9 lanesV11 wordsV11 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma impossibleV11 : rootsV11.all rejectedV11 = true := by decide +kernel
+lemma rootV11Part0 : ((rootsV11.drop 0).take 1).all rejectedV11 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV11Part1 : ((rootsV11.drop 1).take 1).all rejectedV11 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV11Part2 : ((rootsV11.drop 2).take 1).all rejectedV11 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV11Part3 : ((rootsV11.drop 3).take 1).all rejectedV11 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV11Part4 : (rootsV11.drop 4).all rejectedV11 = true := by decide +kernel
+
+lemma impossibleV11 : rootsV11.all rejectedV11 = true := by
+  have h3 := allFromSlice rejectedV11 rootsV11 3 1 rootV11Part3 rootV11Part4
+  have h2 := allFromSlice rejectedV11 rootsV11 2 1 rootV11Part2 h3
+  have h1 := allFromSlice rejectedV11 rootsV11 1 1 rootV11Part1 h2
+  have h0 := allFromSlice rejectedV11 rootsV11 0 1 rootV11Part0 h1
+  simpa only [List.drop_zero] using h0
 lemma floorV11 : SubRefute rawV11 0x1e78079e 9 := by
   apply prove_submat rawV11 (noBonus_good (avM rawV11) lanesV11) wordsValidV11
   · intro p hp
@@ -4570,7 +4566,25 @@ set_option maxHeartbeats 0 in
 lemma wordsValidV12Strong : checkNode rawV0 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 528 593 9 lanesV12Strong wordsV12Strong = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma impossibleV12Strong : rootsV12Strong.all rejectedV12Strong = true := by decide +kernel
+lemma rootV12StrongPart0 : ((rootsV12Strong.drop 0).take 1).all rejectedV12Strong = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV12StrongPart1 : ((rootsV12Strong.drop 1).take 1).all rejectedV12Strong = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV12StrongPart2 : ((rootsV12Strong.drop 2).take 1).all rejectedV12Strong = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma rootV12StrongPart3 : (rootsV12Strong.drop 3).all rejectedV12Strong = true := by decide +kernel
+
+lemma impossibleV12Strong : rootsV12Strong.all rejectedV12Strong = true := by
+  have h2 := allFromSlice rejectedV12Strong rootsV12Strong 2 1 rootV12StrongPart2 rootV12StrongPart3
+  have h1 := allFromSlice rejectedV12Strong rootsV12Strong 1 1 rootV12StrongPart1 h2
+  have h0 := allFromSlice rejectedV12Strong rootsV12Strong 0 1 rootV12StrongPart0 h1
+  simpa only [List.drop_zero] using h0
 lemma floorV12Strong : SubRefute rawV0 0x1f0007df 9 := by
   apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV12Strong) wordsValidV12Strong
   · intro p hp
@@ -5462,10 +5476,6 @@ end CircP
 end PEqualNP.Outside.V_meta_125257__k14_aux.Packed
 
 namespace PEqualNP.Outside.V_meta_125257__k14_aux.Core
-def bigNat_0 : Nat := 0xfffefffefffefffefffefffefffefffefffefffeffdffbff7feffdffbff7feffdffbff7feffdffbff0000000000000000
-def bigNat_1 : Nat := 0x1002004008010020040080100200400801002004000000000000000000
-def bigNat_2 : Nat := 0x10001000100010001000100010001000100010000000000000000000000000000000000000000000000000000000000000
-def bigNat_9 : Nat := 0xfffefffefffefffefffefffefffefffefffefffeffdffbff7feffdffbff7feffdffbff7feffdffbff379e939bcf49cde7
 variable {R : ℕ → ℕ}
 def op (d : Bool) (a b : ℕ) : ℕ := bif d then a ||| b else a &&& b
 lemma op_comm (d : Bool) (a b : ℕ) : op d a b = op d b a := by
@@ -5495,12 +5505,6 @@ lemma Sol.mono {m T q : ℕ} {S : Set ℕ} (h : Sol R m T q S) :
     intro q' S' hq hs
     obtain ⟨r, rfl⟩ : ∃ r, q' = r + 1 := ⟨q' - 1, by omega⟩
     exact .bi (hs h1) (hs h2) ha (ih (by omega) (Set.insert_subset_insert hs))
-lemma Sol.rel {R' : ℕ → ℕ} {m T q : ℕ} {S : Set ℕ} (h : Sol R m T q S) (hR : ∀ d a b, Al R d a b → Al R' d a b) : Sol R' m T q S := by
-  induction h with
-  | done h => exact .done h
-  | un h _ ih => exact .un h ih
-  | bi h1 h2 ha _ ih => exact .bi h1 h2 (hR _ _ _ ha) ih
-lemma Sol.to0 {m T q : ℕ} {S : Set ℕ} (h : Sol R m T q S) : Sol Z0 m T q S := h.rel fun d a b _ => al0 d a b
 inductive Live (R : ℕ → ℕ) (m T : ℕ) : ℕ → ℕ → Finset ℕ → Prop
   | stop : Live R m T 0 0 {T}
   | un {k t : ℕ} {a : ℕ} {U : Finset ℕ} : Live R m T k t (insert (a ^^^ m) U) →
@@ -5545,7 +5549,6 @@ lemma Sol.live {m T q : ℕ} {S : Set ℕ} (h : Sol R m T q S) :
       · exact (hs h1).resolve_left h2
     · exact ⟨k, by omega, t, S1, fun x hx => (hs hx).resolve_left (fun e => hg (e ▸ hx)), hl⟩
 def C (m : ℕ) (S : Set ℕ) : Set ℕ := S ∪ {0, m}
-lemma C_mono {m : ℕ} {S S' : Set ℕ} (h : S ⊆ S') : C m S ⊆ C m S' := Set.union_subset_union_left _ h
 lemma sub_C (m : ℕ) (S : Set ℕ) : S ⊆ C m S := Set.subset_union_left
 def Un (m a : ℕ) (S S' : Finset ℕ) : Prop := ∃ U, S = insert a U ∧ S' = insert (a ^^^ m) U
 def Bi (R : ℕ → ℕ) (d : Bool) (a b : ℕ) (S S' : Finset ℕ) : Prop :=
@@ -5682,82 +5685,14 @@ lemma Live.smallSep {m T k t p n : ℕ} {S : Finset ℕ} (hl : Live R m T k t S)
 def keepWire (a : ℕ) (keep : Bool) (stock : List ℕ) : List ℕ :=
   if keep then stock else stock.filter (· != a)
 
-lemma keepWire_nodup {a : ℕ} {keep : Bool} {s : List ℕ} (h : s.Nodup) :
-    (keepWire a keep s).Nodup := by
-  cases keep <;> simp [keepWire, h, List.Nodup.filter]
-
-lemma mem_keepWire (a x : ℕ) (keep : Bool) (s : List ℕ) :
-    x ∈ keepWire a keep s ↔ x ∈ s ∧ (keep = true ∨ x ≠ a) := by
-  cases keep <;> simp [keepWire]
-
-lemma keep_un {a m : ℕ} {stock : List ℕ} {U : Finset ℕ}
-    (hs : stock.toFinset = insert a U) :
-    ((a ^^^ m) :: keepWire a (decide (a ∈ U)) stock).toFinset = insert (a ^^^ m) U := by
-  ext x
-  have hw : x ∈ stock ↔ x = a ∨ x ∈ U := by
-    rw [← List.mem_toFinset, hs, Finset.mem_insert]
-  simp only [List.mem_toFinset, List.mem_cons, mem_keepWire, hw, Finset.mem_insert, decide_eq_true_eq]
-  by_cases h : x = a <;> simp_all
-
-lemma keep_bi {a b : ℕ} {d : Bool} {stock : List ℕ} {U : Finset ℕ} (hab : a ≠ b)
-    (hs : stock.toFinset = insert a (insert b U)) :
-    (op d a b :: keepWire a (decide (a ∈ U))
-      (keepWire b (decide (b ∈ U)) stock)).toFinset = insert (op d a b) U := by
-  ext x
-  have hw : x ∈ stock ↔ x = a ∨ x = b ∨ x ∈ U := by
-    rw [← List.mem_toFinset, hs, Finset.mem_insert, Finset.mem_insert]
-  simp only [List.mem_toFinset, List.mem_cons, mem_keepWire, hw, Finset.mem_insert, decide_eq_true_eq]
-  by_cases h1 : x = a <;> by_cases h2 : x = b <;> simp_all
-
 def atPositive (m t pos : ℕ) (stock : List ℕ) : ℕ :=
   stock.foldr (fun a rec => rec ||| (if a.testBit pos then a ^^^ m else if t == 0 then 0 else a)) 0
-
-lemma atPositive_bit {m t p n : ℕ} {s : List ℕ} (hmn : m.testBit n = true)
-    (h : ∃ a ∈ s, separated t a p n = true) : (atPositive m t p s).testBit n = true := by
-  induction s with
-  | nil => simp at h
-  | cons a s ih =>
-    obtain ⟨w, hw, hsep⟩ := h
-    simp only [List.mem_cons] at hw
-    simp only [atPositive, List.foldr_cons, Nat.testBit_or, Bool.or_eq_true]
-    rcases hw with rfl | hw
-    · right
-      unfold separated at hsep
-      by_cases hp : w.testBit p = true <;> by_cases ha : w.testBit n = true <;>
-        by_cases ht : t = 0 <;> simp_all [Nat.testBit_xor]
-    · exact Or.inl (ih ⟨w, hw, hsep⟩)
 
 def coverage (m negative t : ℕ) (positive stock : List ℕ) : Bool :=
   positive.all (fun p => (atPositive m t p stock &&& negative) == negative)
 
-lemma coverage_ok {m T k t : ℕ} {positive stock : List ℕ}
-    (live : Live R m T k t stock.toFinset)
-    (hpos : ∀ p ∈ positive, m.testBit p = true ∧ T.testBit p = true) :
-    coverage m (m &&& (m ^^^ T)) t positive stock = true := by
-  unfold coverage
-  apply List.all_eq_true.mpr
-  intro p hp
-  rw [beq_iff_eq]
-  apply Nat.eq_of_testBit_eq
-  intro n
-  rw [Nat.testBit_and]
-  cases hbin : (m &&& (m ^^^ T)).testBit n with
-  | false => simp
-  | true =>
-    have hneg : m.testBit n = true ∧ T.testBit n = false := by
-      rw [Nat.testBit_and, Nat.testBit_xor] at hbin
-      cases ha : m.testBit n <;> cases hb : T.testBit n <;> simp_all
-    obtain ⟨a, ha, hs⟩ := live.smallSep (hpos p hp).1 hneg.1 (hpos p hp).2 hneg.2
-    rw [atPositive_bit hneg.1 ⟨a, by simpa using ha, hs⟩]
-    rfl
-
 def newWire (m c : ℕ) (stock : List ℕ) : Bool :=
   c != 0 && c != m && !stock.contains c
-
-lemma newWire_ok {m c : ℕ} {stock : List ℕ}
-    (h : c ∉ C m (stock.toFinset : Set ℕ)) : newWire m c stock = true := by
-  simp [C] at h
-  simpa [newWire, and_assoc, and_comm, and_left_comm] using h
 
 def unaryChoices (m t : ℕ) (stock : List ℕ) (stepNext : ℕ → List ℕ → Bool) : Bool :=
   t != 0 && stock.any (fun a =>
@@ -5778,87 +5713,6 @@ def compactCheck (m T negative : ℕ) (positive : List ℕ) :
     Nat.ble (v.length + t) (k+2) && coverage m negative t positive v &&
       (unaryChoices m t v (compactCheck m T negative positive k) ||
        binaryChoices m t v (compactCheck m T negative positive k))
-
-lemma member_BOOL (x : Bool) : x ∈ [false,true] := by cases x <;> simp
-
-set_option maxHeartbeats 2500000 in
-theorem compactCheck_sound {m T : ℕ} {ps : List ℕ}
-    (marks : ∀ p ∈ ps, m.testBit p = true ∧ T.testBit p = true) :
-    ∀ bound liveG signs (wires : List ℕ), liveG ≤ bound → wires.Nodup →
-      Min Z0 m T liveG signs wires.toFinset →
-      compactCheck m T (m &&& (m ^^^ T)) ps bound signs wires = true := by
-  intro bound
-  induction bound with
-  | zero =>
-    intro g t v hb hnd h
-    have hg : g = 0 := by omega
-    subst g
-    obtain ⟨hl,_⟩ := h
-    generalize hv : v.toFinset = S at hl
-    cases hl
-    have hc : T ∈ v := by rw [← List.mem_toFinset,hv]; simp
-    simp [compactCheck,hc]
-  | succ k ih =>
-    intro g t v hb hnd h
-    obtain ⟨hc,_⟩ := h.size
-    rw [List.toFinset_card_of_nodup hnd] at hc
-    have hlen : Nat.ble (v.length + t) (k+2) = true := Nat.ble_eq_true_of_le (by omega)
-    have hcov := coverage_ok h.1 marks
-    simp only [compactCheck]
-    split
-    · rfl
-    · rename_i hstop
-      rw [hlen,hcov]; simp only [Bool.true_and, Bool.or_eq_true]
-      obtain ⟨hl, hm⟩ := h
-      generalize hv : v.toFinset = S at hl hm
-      cases hl with
-      | stop =>
-        have hT : T ∈ v := by rw [← List.mem_toFinset, hv]; simp
-        exact False.elim (hstop (by simp [hT]))
-      | @un q t a U next =>
-        left
-        have step : Un m a (insert a U) (insert (a ^^^ m) U) := ⟨U,rfl,rfl⟩
-        have fresh := step.fresh next hm
-        have new : a ^^^ m ∉ v := by
-          intro atV
-          exact fresh (Or.inl (hv ▸ List.mem_toFinset.mpr atV))
-        have fw : a ∈ v := by rw [← List.mem_toFinset, hv]; simp
-        have cont := ih q t ((a ^^^ m) :: keepWire a (decide (a ∈ U)) v) (by omega)
-          (List.nodup_cons.mpr ⟨fun hp => new ((mem_keepWire _ _ _ _).mp hp).1,
-            keepWire_nodup hnd⟩)
-          ((keep_un hv).symm ▸ step.min next hm)
-        simp only [unaryChoices, show ((t+1) != 0) = true from by simp, Bool.true_and, List.any_eq_true, Bool.and_eq_true]
-        refine ⟨a,fw,?_,decide (a ∈ U),member_BOOL _,?_⟩
-        · exact newWire_ok (hv.symm ▸ fresh)
-        · simpa using cont
-      | @bi q t d a b U neq legal next =>
-        right
-        have solve (a b : ℕ) (less : a < b) (hv : v.toFinset = insert a (insert b U))
-            (next : Live Z0 m T q t (insert (op d a b) U))
-            (hm : ∀ p < q+1, ¬ Sol Z0 m T p (C m (insert a (insert b U) : Finset ℕ))) :
-            binaryChoices m t v (compactCheck m T (m &&& (m ^^^ T)) ps k) = true := by
-          have diff := Nat.ne_of_lt less
-          have step : Bi Z0 d a b (insert a (insert b U)) (insert (op d a b) U) :=
-            ⟨diff,U,rfl,rfl,al0 _ _ _⟩
-          have fresh := step.fresh next hm
-          have new : op d a b ∉ v := by
-            intro atV
-            exact fresh (Or.inl (hv ▸ List.mem_toFinset.mpr atV))
-          have fa : a ∈ v := by rw [← List.mem_toFinset, hv]; simp
-          have fb : b ∈ v := by rw [← List.mem_toFinset, hv]; simp
-          have cont := ih q t (op d a b :: keepWire a (decide (a ∈ U))
-            (keepWire b (decide (b ∈ U)) v)) (by omega)
-            (List.nodup_cons.mpr ⟨fun hp => new ((mem_keepWire _ _ _ _).mp
-              ((mem_keepWire _ _ _ _).mp hp).1).1, keepWire_nodup (keepWire_nodup hnd)⟩)
-            ((keep_bi diff hv).symm ▸ step.min next hm)
-          simp only [binaryChoices, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq]
-          exact ⟨a,fa,b,fb,less,d,member_BOOL _,newWire_ok (hv.symm ▸ fresh),
-            decide (a ∈ U),member_BOOL _,decide (b ∈ U),member_BOOL _,cont⟩
-        rcases lt_or_gt_of_ne neq with hab | hba
-        · exact solve a b hab hv next hm
-        · exact solve b a hba (hv.trans (Finset.insert_comm _ _ _))
-            (by rw [op_comm]; exact next)
-            (by simpa only [Finset.insert_comm a b] using hm)
 
 lemma and_op (d : Bool) (a b n : ℕ) : op d a b &&& n = op d (a &&& n) (b &&& n) := by
   apply Nat.eq_of_testBit_eq; intro i
@@ -6082,52 +5936,6 @@ lemma Bi.projectBudget {a b k t : ℕ} {d : Bool} {S S' : Finset ℕ} (step : Bi
   rw [and_op]
   exact Or.inl rfl
 
-lemma Live.projectBudgetAll {k t : ℕ} {S : Finset ℕ} (live : Live R m T k t S) :
-    BudgetSol Z0 n (T &&& n) k t (C n (Im n S)) := by
-  induction live with
-  | stop => exact .done (Im_mem (by simp))
-  | @un k t a U _ ih =>
-    exact Un.projectBudget inside (show Un m a (insert a U) (insert (a ^^^ m) U) from
-      ⟨U, rfl, rfl⟩) ih
-  | @bi k t d a b U distinct legal _ ih =>
-    exact Bi.projectBudget (show Bi R d a b (insert a (insert b U)) (insert (op d a b) U) from
-      ⟨distinct, U, rfl, rfl, legal⟩) ih
-
-lemma Live.projectBudgetSaving {k t : ℕ} {S : Finset ℕ} (live : Live R m T k t S)
-    (varies : ¬ Cst n T) (constant : ∃ x ∈ S, Cst n x) :
-    ∃ q, q + 1 ≤ k ∧ BudgetSol Z0 n (T &&& n) q t (C n (Im n S)) := by
-  induction live with
-  | stop =>
-    obtain ⟨x, hx, fixed⟩ := constant
-    rw [Finset.mem_singleton] at hx
-    exact (varies (hx ▸ fixed)).elim
-  | @un k t a U remainder ih =>
-    obtain ⟨x, atInput, fixed⟩ := constant
-    have step : Un m a (insert a U) (insert (a ^^^ m) U) := ⟨U, rfl, rfl⟩
-    rcases Finset.mem_insert.mp atInput with rfl | carried
-    · refine ⟨k, by omega, ?_⟩
-      have h := remainder.projectBudgetAll inside
-      exact h.mono le_rfl (by omega)
-        (C_Im_sub step.sub.2 (Cst_mem ((Cst_neg inside).2 fixed)) subset_rfl)
-    · obtain ⟨q, cost, rest⟩ := ih ⟨x, Finset.mem_insert_of_mem carried, fixed⟩
-      exact ⟨q+1, by omega, step.projectBudget inside rest⟩
-  | @bi k t d a b U distinct legal remainder ih =>
-    obtain ⟨x, atInput, fixed⟩ := constant
-    have step : Bi R d a b (insert a (insert b U)) (insert (op d a b) U) :=
-      ⟨distinct, U, rfl, rfl, legal⟩
-    rcases Finset.mem_insert.mp atInput with rfl | inTail
-    · refine ⟨k, by omega, ?_⟩
-      have h := remainder.projectBudgetAll inside
-      exact h.mono le_rfl le_rfl
-        (C_Im_sub step.sub.2.2 (op_cst_mem d (Or.inl fixed) step.sub.1 step.sub.2.1) subset_rfl)
-    · rcases Finset.mem_insert.mp inTail with rfl | carried
-      · refine ⟨k, by omega, ?_⟩
-        have h := remainder.projectBudgetAll inside
-        exact h.mono le_rfl le_rfl
-          (C_Im_sub step.sub.2.2 (op_cst_mem d (Or.inr fixed) step.sub.1 step.sub.2.1) subset_rfl)
-      · obtain ⟨q, cost, rest⟩ := ih ⟨x, Finset.mem_insert_of_mem carried, fixed⟩
-        exact ⟨q+1, by omega, step.projectBudget rest⟩
-
 omit inside
 
 lemma Un.projectBudgetAlias {a k t : ℕ} {S S' : Finset ℕ} (step : Un m a S S')
@@ -6328,27 +6136,12 @@ def CutReady (m T t : ℕ) (Q : List (ℕ × ℕ)) (S : Finset ℕ) : Prop :=
   ∀ e ∈ Q, e.1 &&& m = e.1 ∧ (T &&& e.1 ≠ 0) ∧ (T &&& e.1 ≠ e.1) ∧
     ∀ k < e.2, ¬ BudgetSol Z0 e.1 (T &&& e.1) k t (C e.1 (Im e.1 S))
 
-def canFinish (K : ℕ) (stock : List ℕ) (lanes : List (ℕ × ℕ)) : Bool :=
-  lanes.all (fun e => Nat.ble (e.2 + stock.countP (constantAt e.1)) K)
-
 lemma constantCount {m : ℕ} {stock : List ℕ} (hnd : stock.Nodup) :
     stock.countP (constantAt m) = (stock.toFinset.filter (Cst m)).card := by
   rw [List.countP_eq_length_filter]
   have shape : (stock.filter (constantAt m)).toFinset = stock.toFinset.filter (Cst m) := by
     ext x; simp [constantAt_iff]
   rw [← shape,List.toFinset_card_of_nodup (List.Nodup.filter _ hnd)]
-
-lemma canFinish_ok {m T k t K : ℕ} {stock : List ℕ} {Q : List (ℕ × ℕ)}
-    (hm : BudgetMin R m T k t stock.toFinset) (hQ : CutReady m T t Q stock.toFinset)
-    (hk : k ≤ K) (hnd : stock.Nodup) : canFinish K stock Q = true := by
-  apply List.all_eq_true.mpr
-  intro e he
-  obtain ⟨inside,notzero,notone,floor⟩ := hQ e he
-  obtain ⟨j,count,sol⟩ := hm.flat inside notzero notone
-  have lower : e.2 ≤ j := Nat.le_of_not_gt (fun less => floor j less sol)
-  apply Nat.ble_eq_true_of_le
-  rw [constantCount hnd]
-  omega
 
 def newLaneFloors (stock : List ℕ) (output : ℕ) (lanes : List (ℕ × ℕ)) : List (ℕ × ℕ) :=
   lanes.map (fun e => (e.1, if aliasesAt e.1 output stock then e.2 else e.2-1))
@@ -6383,520 +6176,11 @@ lemma Bi.compactFloors {m T a b t : ℕ} {d : Bool} {S S' : Finset ℕ}
     CutReady m T t (newLaneFloors stock (op d a b) Q) S' :=
   keepFloors heq le_rfl old step.sub.2.2 (fun _ _ _ sat => step.projectBudget sat)
 
-def missingNegatives (m negative p : ℕ) (stock : List ℕ) : ℕ :=
-  negative &&& (negative ^^^ atPositive m 0 p stock)
-
-def reverseAt (p : ℕ) (stock : List ℕ) : ℕ :=
-  stock.foldr (fun w rest => if w.testBit p then rest else rest ||| w) 0
-
-def oneSignCoverage (m negative : ℕ) (positive stock : List ℕ) : Bool :=
-  let deficits := positive.map (fun p => (p, missingNegatives m negative p stock))
-  let required := deficits.foldr (fun a b => a.2 ||| b) 0
-  deficits.all (fun e => e.2 == 0 || (reverseAt e.1 stock &&& required) == required)
-
-lemma Live.crossMissing {m T k t p n r s : ℕ} {S : Finset ℕ}
-    (hl : Live R m T k t S) (one : t = 1)
-    (hp : m.testBit p = true) (hn : m.testBit n = true)
-    (hr : m.testBit r = true) (hs : m.testBit s = true)
-    (tp : T.testBit p = true) (tn : T.testBit n = false)
-    (tr : T.testBit r = true) (ts : T.testBit s = false)
-    (miss : ∀ a ∈ S, separated 0 a p n = false)
-    (miss' : ∀ a ∈ S, separated 0 a r s = false) :
-    ∃ a ∈ S, separated 0 a n r = true := by
-  induction hl with
-  | stop => omega
-  | @un k t a U tail _ =>
-    have z : t = 0 := by omega
-    subst t
-    have fromGate {x y : ℕ} (hx : m.testBit x = true) (hy : m.testBit y = true)
-        (tx : T.testBit x = true) (ty : T.testBit y = false)
-        (absent : ∀ w ∈ insert a U, separated 0 w x y = false) :
-        separated 0 (a ^^^ m) x y = true := by
-      obtain ⟨w,hw,forward⟩ := tail.smallSep hx hy tx ty
-      rcases Finset.mem_insert.mp hw with eq | old
-      · simpa [eq] using forward
-      · exact Bool.false_ne_true ((absent w (Finset.mem_insert_of_mem old)).symm.trans forward) |>.elim
-    have first := fromGate hp hn tp tn miss
-    have second := fromGate hr hs tr ts miss'
-    have fb : (a ^^^ m).testBit n = false := by
-      unfold separated at first
-      cases hx : (a ^^^ m).testBit p <;> cases hy : (a ^^^ m).testBit n <;> simp_all
-    have sb : (a ^^^ m).testBit r = true := by
-      unfold separated at second
-      cases hx : (a ^^^ m).testBit r <;> cases hy : (a ^^^ m).testBit s <;> simp_all
-    rw [Nat.testBit_xor,hn] at fb
-    rw [Nat.testBit_xor,hr] at sb
-    refine ⟨a,by simp,?_⟩
-    cases x : a.testBit n <;> cases y : a.testBit r <;> simp_all [separated]
-  | @bi k t d a b U _ _ tail ih =>
-    have tracks (x y : ℕ) (missing : ∀ z ∈ insert a (insert b U), separated 0 z x y = false) :
-        ∀ z ∈ insert (op d a b) U, separated 0 z x y = false := by
-      intro z hz
-      rcases Finset.mem_insert.mp hz with rfl | old
-      · apply Bool.eq_false_iff.mpr
-        intro forward
-        rcases separated_op d forward with edge | edge
-        · exact Bool.false_ne_true ((missing a (by simp)).symm.trans edge)
-        · exact Bool.false_ne_true ((missing b (by simp)).symm.trans edge)
-      · exact missing z (by simp [old])
-    obtain ⟨w,hw,cross⟩ := ih one (tracks p n miss) (tracks r s miss')
-    rcases Finset.mem_insert.mp hw with rfl | old
-    · rcases separated_op d cross with edge | edge
-      · exact ⟨a,by simp,edge⟩
-      · exact ⟨b,by simp,edge⟩
-    · exact ⟨w,by simp [old],cross⟩
-
-lemma missingNegatives_bit (m F p n : ℕ) (stock : List ℕ) :
-    (missingNegatives m F p stock).testBit n =
-      (F.testBit n && !(atPositive m 0 p stock).testBit n) := by
-  simp only [missingNegatives,Nat.testBit_and,Nat.testBit_xor]
-  cases F.testBit n <;> cases (atPositive m 0 p stock).testBit n <;> rfl
-
-lemma unionDeficits_bit (deficits : List (ℕ × ℕ)) (i : ℕ) :
-    ((deficits.foldr (fun (a : ℕ × ℕ) b => a.2 ||| b) 0).testBit i = true) ↔
-      ∃ e ∈ deficits, e.2.testBit i = true := by
-  induction deficits with
-  | nil => simp
-  | cons e es ih =>
-    simp only [List.foldr_cons,Nat.testBit_or,Bool.or_eq_true,ih,List.mem_cons]
-    aesop
-
-lemma reverseAt_bit {p n : ℕ} {stock : List ℕ} (h : ∃ w ∈ stock, separated 0 w n p = true) :
-    (reverseAt p stock).testBit n = true := by
-  induction stock with
-  | nil => simp at h
-  | cons a rest ih =>
-    obtain ⟨w,hw,hs⟩ := h
-    simp only [List.mem_cons] at hw
-    rcases hw with same | hw
-    · subst w
-      have bit : a.testBit n = true ∧ a.testBit p = false := by simpa [separated] using hs
-      simp [reverseAt,bit.1,bit.2,Nat.testBit_or]
-    · have bit := ih ⟨w,hw,hs⟩
-      unfold reverseAt at *
-      simp only [List.foldr_cons]
-      split <;> simp [Nat.testBit_or, bit]
-
-lemma oneSignCoverage_ok {m T k : ℕ} {positive stock : List ℕ}
-    (live : Live R m T k 1 stock.toFinset)
-    (marks : ∀ p ∈ positive, m.testBit p = true ∧ T.testBit p = true) :
-    oneSignCoverage m (m &&& (m ^^^ T)) positive stock = true := by
-  let negatives := m &&& (m ^^^ T)
-  let ds := positive.map (fun p => (p,missingNegatives m negatives p stock))
-  let required := ds.foldr (fun a b => a.2 ||| b) 0
-  change ds.all (fun e => e.2 == 0 || (reverseAt e.1 stock &&& required) == required) = true
-  apply List.all_eq_true.mpr
-  intro e he
-  obtain ⟨p,hp,rfl⟩ := List.mem_map.mp he
-  by_cases empty : missingNegatives m negatives p stock = 0
-  · simp [empty]
-  rw [Bool.or_eq_true]
-  refine Or.inr (beq_iff_eq.mpr ?_)
-  apply Nat.eq_of_testBit_eq
-  intro n
-  rw [Nat.testBit_and]
-  cases hn : required.testBit n with
-  | false => simp
-  | true =>
-    have present : ∃ s, (missingNegatives m negatives p stock).testBit s = true := by
-      by_contra absent
-      push_neg at absent
-      apply empty
-      apply Nat.eq_of_testBit_eq
-      intro i
-      cases h : (missingNegatives m negatives p stock).testBit i <;> simp_all
-    obtain ⟨s,hs⟩ := present
-    have pair (x y : ℕ) (h : (missingNegatives m negatives x stock).testBit y = true) :
-        m.testBit y = true ∧ T.testBit y = false ∧
-          ∀ w ∈ stock.toFinset, separated 0 w x y = false := by
-      rw [missingNegatives_bit,Bool.and_eq_true] at h
-      have known := h.1
-      dsimp [negatives] at known
-      rw [Nat.testBit_and,Nat.testBit_xor,Bool.and_eq_true] at known
-      refine ⟨known.1, ?_,?_⟩
-      · cases z : T.testBit y <;> simp_all
-      · intro w hw
-        apply Bool.eq_false_iff.mpr
-        intro candidate
-        have seen := atPositive_bit known.1 ⟨w,by simpa using hw,candidate⟩
-        rw [seen] at h
-        simp at h
-    obtain ⟨e,hm,hbit⟩ := (unionDeficits_bit ds n).mp hn
-    obtain ⟨r,hr,rfl⟩ := List.mem_map.mp hm
-    have a := pair r n hbit
-    have b := pair p s hs
-    obtain ⟨w,hw,forward⟩ := live.crossMissing rfl (marks r hr).1 a.1
-      (marks p hp).1 b.1 (marks r hr).2 a.2.1 (marks p hp).2 b.2.1 a.2.2 b.2.2
-    rw [reverseAt_bit ⟨w,by simpa using hw,forward⟩]
-    rfl
-
-def FollowsTarget (T a b : ℕ) : Prop :=
-  ∀ i, a.testBit i = T.testBit i → b.testBit i = T.testBit i
-
-lemma followsTarget_refl (T a : ℕ) : FollowsTarget T a a := fun _ h => h
-
-lemma followsTarget_target {T b : ℕ} (h : FollowsTarget T T b) : b = T :=
-  Nat.eq_of_testBit_eq (fun i => h i rfl)
-
-lemma followsTarget_op {T a b a' b' : ℕ} (d : Bool)
-    (ha : FollowsTarget T a a') (hb : FollowsTarget T b b') :
-    FollowsTarget T (op d a b) (op d a' b') := by
-  intro i
-  specialize ha i
-  specialize hb i
-  simp only [op_bit]
-  cases d <;> cases et : T.testBit i <;> cases ea : a.testBit i <;>
-    cases eb : b.testBit i <;> cases ea' : a'.testBit i <;> cases eb' : b'.testBit i <;> simp_all
-
-lemma Live.followsTarget {m T k t : ℕ} {S : Finset ℕ} (hl : Live R m T k t S) (zero : t=0) :
-    ∀ A : Set ℕ, (∀ a ∈ S, ∃ b ∈ A, FollowsTarget T a b) → BudgetSol Z0 m T k 0 A := by
-  induction hl with
-  | stop =>
-    intro A input
-    obtain ⟨b,hb,rel⟩ := input T (by simp)
-    exact BudgetSol.done (followsTarget_target rel ▸ hb)
-  | un =>
-    omega
-  | @bi k t d a b U different legal rest ih =>
-    intro A input
-    obtain ⟨a',ha',ra⟩ := input a (by simp)
-    obtain ⟨b',hb',rb⟩ := input b (by simp)
-    refine BudgetSol.bi (d:=d) ha' hb' (al0 _ _ _) (ih zero _ ?_)
-    intro s hs
-    rcases Finset.mem_insert.mp hs with same | old
-    · subst s
-      exact ⟨op d a' b',Or.inl rfl,followsTarget_op d ra rb⟩
-    · obtain ⟨w,hw,rw⟩ := input s (by simp [old])
-      exact ⟨w,Or.inr hw,rw⟩
-
-lemma follows_of_agreement {T a w : ℕ} (yes : w &&& (a &&& T) = a &&& T)
-    (okay : w &&& (a ||| T) = w) : FollowsTarget T a w := by
-  intro i h
-  have y := congrArg (fun x : ℕ => x.testBit i) yes
-  have n := congrArg (fun x : ℕ => x.testBit i) okay
-  simp only [Nat.testBit_and,Nat.testBit_or] at y n
-  cases eT : T.testBit i <;> cases ea : a.testBit i <;> cases ew : w.testBit i <;> simp_all
-
-lemma noBudgetReplacement {m T k t value : ℕ} {S S' : Finset ℕ}
-    (tail : Live R m T k 0 S') (subset : S' ⊆ insert value S)
-    (bound : ∀ j < k+1, ¬ BudgetSol Z0 m T j t (C m S)) {w : ℕ} (stock : w ∈ C m S) :
-    ¬ FollowsTarget T value w := by
-  intro h
-  apply bound k (by omega)
-  refine (tail.followsTarget rfl _ ?_).mono le_rfl (by omega) subset_rfl
-  intro x hx
-  rcases Finset.mem_insert.mp (subset hx) with same | old
-  · exact ⟨w,stock,same ▸ h⟩
-  · exact ⟨x,sub_C _ _ old,followsTarget_refl _ _⟩
-
-def relevantResult (m T t w : ℕ) (stock : List ℕ) (unary : Bool) : Bool :=
-  if t == 0 then
-    let yes := w &&& T
-    let okay := w ||| T
-    !(yes == 0 || (m &&& okay) == m ||
-      (unary && stock.any (fun u => (u &&& yes) == yes && (u &&& okay) == u)))
-  else true
-
-lemma relevantResult_ok {m T k t b value : ℕ} {S S' : Finset ℕ} {v : List ℕ}
-    (onMask : T &&& m = T) (isStock : v.toFinset = S)
-    (tail : Live R m T k t S') (descendants : S' ⊆ insert value S)
-    (least : ∀ q < k+1, ¬ BudgetSol Z0 m T q b (C m S)) (unary : Bool) :
-    relevantResult m T t value v unary = true := by
-  by_cases zero : t = 0
-  · subst t
-    have replacement {w : ℕ} (hw : w ∈ C m S)
-        (yes : w &&& (value &&& T) = value &&& T) (okay : w &&& (value ||| T) = w) : False :=
-      noBudgetReplacement tail descendants least hw (follows_of_agreement yes okay)
-    simp only [relevantResult, beq_self_eq_true, if_true, Bool.not_eq_true', Bool.or_eq_false_iff]
-    refine ⟨⟨?_,?_⟩,?_⟩
-    · refine Bool.eq_false_iff.mpr fun h => replacement (w:=0) (Or.inr (by simp)) ?_ (by simp)
-      rw [Nat.zero_and, Nat.eq_of_beq_eq_true h]
-    · refine Bool.eq_false_iff.mpr fun h => replacement (w:=m) (Or.inr (by simp)) ?_ (Nat.eq_of_beq_eq_true h)
-      calc
-        m &&& (value &&& T) = (m &&& value) &&& T := (Nat.and_assoc _ _ _).symm
-        _ = (value &&& m) &&& T := by rw [Nat.and_comm m value]
-        _ = value &&& T := by rw [Nat.and_assoc,Nat.and_comm m T,onMask]
-    · apply Bool.eq_false_iff.mpr
-      intro h
-      simp only [Bool.and_eq_true] at h
-      obtain ⟨w, hw, check⟩ := List.any_eq_true.mp h.2
-      simp only [Bool.and_eq_true] at check
-      obtain ⟨yes, okay⟩ := check
-      exact replacement (sub_C _ _ (isStock ▸ List.mem_toFinset.mpr hw))
-        (Nat.eq_of_beq_eq_true yes) (Nat.eq_of_beq_eq_true okay)
-  · simp [relevantResult,zero]
-
-lemma retainedUnary {u : Finset ℕ} (a : ℕ) :
-    (insert a u).card + (decide (a ∈ u)).toNat = u.card+1 := by
-  by_cases ha : a ∈ u
-  · rw [Finset.insert_eq_of_mem ha]
-    simp [ha]
-  · rw [Finset.card_insert_of_notMem ha]
-    simp [ha]
-
-lemma retainedBinary {u : Finset ℕ} {a b : ℕ} (ne : a ≠ b) :
-    (insert a (insert b u)).card + (decide (a ∈ u)).toNat +
-      (decide (b ∈ u)).toNat = u.card+2 := by
-  have eq : a ∈ insert b u ↔ a ∈ u := by simp [Finset.mem_insert, ne]
-  have h := retainedUnary (u := insert b u) a
-  have decideEq : decide (a ∈ insert b u) = decide (a ∈ u) := by
-    apply Bool.eq_iff_iff.mpr
-    simpa only [decide_eq_true_eq] using eq
-  rw [decideEq] at h
-  have h' := retainedUnary (u := u) b
-  omega
-
-def compactUnary (m T t cap : ℕ) (stock : List ℕ) (Q : List (ℕ × ℕ)) (stepNext : ℕ → List ℕ → List (ℕ × ℕ) → Bool) : Bool :=
-  t != 0 && stock.any (fun a =>
-    newWire m (a ^^^ m) stock &&
-      relevantResult m T (t-1) (a ^^^ m) stock true &&
-      [false,true].any (fun ka => Nat.ble (stock.length + t + ka.toNat) (cap+1) &&
-        stepNext (t-1) ((a ^^^ m) :: keepWire a ka stock) (newLaneFloors stock (a ^^^ m) Q)))
-
-def compactBinary (m T t cap : ℕ) (stock : List ℕ) (Q : List (ℕ × ℕ)) (stepNext : ℕ → List ℕ → List (ℕ × ℕ) → Bool) : Bool :=
-  stock.any (fun a => stock.any (fun b => a < b &&
-    [false,true].any (fun d => newWire m (op d a b) stock &&
-     relevantResult m T t (op d a b) stock true &&
-     [false,true].any (fun ka => [false,true].any (fun kb =>
-       Nat.ble (stock.length + t + ka.toNat + kb.toNat) (cap+1) &&
-       stepNext t (op d a b :: keepWire a ka (keepWire b kb stock)) (newLaneFloors stock (op d a b) Q))))))
-
-def compactCoverage (m negative t : ℕ) (positive stock : List ℕ) : Bool :=
-  if t == 1 then oneSignCoverage m negative positive stock else coverage m negative t positive stock
-
-lemma compactCoverage_ok {m T k t : ℕ} {positive stock : List ℕ}
-    (live : Live R m T k t stock.toFinset)
-    (marks : ∀ p ∈ positive, m.testBit p = true ∧ T.testBit p = true) :
-    compactCoverage m (m &&& (m ^^^ T)) t positive stock = true := by
-  unfold compactCoverage
-  split
-  · rename_i one
-    have h : t=1 := by simpa using one
-    subst t
-    exact oneSignCoverage_ok live marks
-  · exact coverage_ok live marks
-
-def projectedCheck (m T negative : ℕ) (positive : List ℕ)
-    (K : ℕ) : ℕ → List ℕ → List (ℕ × ℕ) → Bool :=
-  Nat.rec (fun t v _ => t == 0 && v.contains T)
-    (fun k ih t v Q =>
-      if t == 0 && v.contains T then true else
-      Nat.ble (v.length+t) (k+2) && canFinish (k+1) v Q &&
-        compactCoverage m negative t positive v &&
-        (compactUnary m T t (k+1) v Q ih || compactBinary m T t (k+1) v Q ih)) K
-
-set_option maxHeartbeats 2500000 in
-theorem projectedCheck_sound {m T : ℕ} {ps : List ℕ}
-    (marks : ∀ p ∈ ps, m.testBit p = true ∧ T.testBit p = true) (onMask : T &&& m = T) :
-    ∀ bound liveG signs (wires : List ℕ) (Q : List (ℕ × ℕ)), liveG ≤ bound → wires.Nodup →
-      CutReady m T signs Q wires.toFinset →
-      BudgetMin Z0 m T liveG signs wires.toFinset →
-      projectedCheck m T (m &&& (m ^^^ T)) ps bound signs wires Q = true := by
-  intro bound
-  induction bound with
-  | zero =>
-    intro g t v Q hb hnd hQ h
-    have hg : g = 0 := by omega
-    subst g
-    obtain ⟨hl,_⟩ := h
-    generalize hv : v.toFinset = S at hl
-    cases hl
-    have hc : T ∈ v := by rw [← List.mem_toFinset,hv]; simp
-    simp [projectedCheck,hc]
-  | succ k ih =>
-    intro g t v Q hb hnd hQ h
-    obtain ⟨hc,_⟩ := h.size
-    rw [List.toFinset_card_of_nodup hnd] at hc
-    have hlen : Nat.ble (v.length + t) (k+2) = true := Nat.ble_eq_true_of_le (by omega)
-    have hcov := compactCoverage_ok h.1 marks
-    have can := canFinish_ok h hQ hb hnd
-    change (if t == 0 && v.contains T then true else
-      Nat.ble (v.length+t) (k+2) && canFinish (k+1) v Q &&
-        compactCoverage m (m &&& (m ^^^ T)) t ps v &&
-        (compactUnary m T t (k+1) v Q (projectedCheck m T (m &&& (m ^^^ T)) ps k) ||
-          compactBinary m T t (k+1) v Q (projectedCheck m T (m &&& (m ^^^ T)) ps k))) = true
-    split
-    · rfl
-    · rename_i hstop
-      rw [hlen,hcov,can]; simp only [Bool.true_and, Bool.or_eq_true]
-      obtain ⟨hl, hm⟩ := h
-      generalize hv : v.toFinset = S at hl hm hQ
-      cases hl with
-      | stop =>
-        have hT : T ∈ v := by rw [← List.mem_toFinset, hv]; simp
-        exact False.elim (hstop (by simp [hT]))
-      | @un q t a U next =>
-        left
-        have step : Un m a (insert a U) (insert (a ^^^ m) U) := ⟨U,rfl,rfl⟩
-        have fresh := step.budgetFresh next hm
-        have new : a ^^^ m ∉ v := by
-          intro atV
-          exact fresh (Or.inl (hv ▸ List.mem_toFinset.mpr atV))
-        have fw : a ∈ v := by rw [← List.mem_toFinset, hv]; simp
-        have cont := ih q t ((a ^^^ m) :: keepWire a (decide (a ∈ U)) v)
-          (newLaneFloors v (a ^^^ m) Q) (by omega)
-          (List.nodup_cons.mpr ⟨fun hp => new ((mem_keepWire _ _ _ _).mp hp).1,
-            keepWire_nodup hnd⟩)
-          ((keep_un hv).symm ▸ step.compactFloors hv hQ)
-          ((keep_un hv).symm ▸ step.budgetMin next hm)
-        have newU : a ^^^ m ∉ U := fun hU => fresh (Or.inl (Finset.mem_insert_of_mem hU))
-        have vc : v.length = (insert a U).card := by
-          rw [← List.toFinset_card_of_nodup hnd, hv]
-        have nextSize := (step.budgetMin next hm).size.1
-        rw [Finset.card_insert_of_notMem newU] at nextSize
-        have keepSize := retainedUnary (u := U) a
-        have allowance :
-            Nat.ble (v.length + (t+1) + (decide (a ∈ U)).toNat) (k+2) = true :=
-          Nat.ble_eq_true_of_le (by omega)
-        simp only [compactUnary, show ((t+1) != 0) = true from by simp, Bool.true_and, List.any_eq_true, Bool.and_eq_true]
-        refine ⟨a,fw,⟨?_,?_⟩,decide (a ∈ U),member_BOOL _,allowance,?_⟩
-        · exact newWire_ok (hv.symm ▸ fresh)
-        · simpa using relevantResult_ok onMask hv next step.sub.2 hm true
-        · simpa using cont
-      | @bi q t d a b U neq legal next =>
-        right
-        have solve (a b : ℕ) (less : a < b) (hv : v.toFinset = insert a (insert b U))
-            (next : Live Z0 m T q t (insert (op d a b) U))
-            (hQ : CutReady m T t Q (insert a (insert b U)))
-            (hm : ∀ p < q+1, ¬ BudgetSol Z0 m T p t (C m (insert a (insert b U) : Finset ℕ))) :
-            compactBinary m T t (k+1) v Q (projectedCheck m T (m &&& (m ^^^ T)) ps k) = true := by
-          have diff := Nat.ne_of_lt less
-          have step : Bi Z0 d a b (insert a (insert b U)) (insert (op d a b) U) :=
-            ⟨diff,U,rfl,rfl,al0 _ _ _⟩
-          have fresh := step.budgetFresh next hm
-          have new : op d a b ∉ v := by
-            intro atV
-            exact fresh (Or.inl (hv ▸ List.mem_toFinset.mpr atV))
-          have fa : a ∈ v := by rw [← List.mem_toFinset, hv]; simp
-          have fb : b ∈ v := by rw [← List.mem_toFinset, hv]; simp
-          have cont := ih q t (op d a b :: keepWire a (decide (a ∈ U))
-            (keepWire b (decide (b ∈ U)) v))
-            (newLaneFloors v (op d a b) Q) (by omega)
-            (List.nodup_cons.mpr ⟨fun hp => new ((mem_keepWire _ _ _ _).mp
-              ((mem_keepWire _ _ _ _).mp hp).1).1, keepWire_nodup (keepWire_nodup hnd)⟩)
-            ((keep_bi diff hv).symm ▸ step.compactFloors hv hQ)
-            ((keep_bi diff hv).symm ▸ step.budgetMin next hm)
-          have newU : op d a b ∉ U := fun hU => fresh (Or.inl
-            (Finset.mem_insert_of_mem (Finset.mem_insert_of_mem hU)))
-          have vc : v.length = (insert a (insert b U)).card := by
-            rw [← List.toFinset_card_of_nodup hnd, hv]
-          have nextSize := (step.budgetMin next hm).size.1
-          rw [Finset.card_insert_of_notMem newU] at nextSize
-          have keepSize := retainedBinary (u := U) diff
-          have allowance :
-              Nat.ble (v.length + t + (decide (a ∈ U)).toNat +
-                (decide (b ∈ U)).toNat) (k+2) = true :=
-            Nat.ble_eq_true_of_le (by omega)
-          simp only [compactBinary, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq]
-          exact ⟨a,fa,b,fb,less,d,member_BOOL _,⟨newWire_ok (hv.symm ▸ fresh),
-            relevantResult_ok onMask hv next step.sub.2.2 hm true⟩,
-            decide (a ∈ U),member_BOOL _,decide (b ∈ U),member_BOOL _,allowance,cont⟩
-        rcases lt_or_gt_of_ne neq with hab | hba
-        · exact solve a b hab hv next hQ hm
-        · exact solve b a hba (hv.trans (Finset.insert_comm _ _ _))
-            (by rw [op_comm]; exact next)
-            (by simpa only [Finset.insert_comm a b] using hQ)
-            (by simpa only [Finset.insert_comm a b] using hm)
-
 def compactTarget : ℕ := 1477437869
 def compactRaw : List ℕ := [63, 4032, 258048, 16515072, 1056964608, 67645734912, 1090785345, 2181570690, 4363141380, 8726282760, 17452565520, 34905131040]
-def compactArea (pins : ℕ) : ℕ :=
-  (List.range 12).foldl (fun m i => if pins.testBit i then m &&& (68719476735 ^^^ compactRaw[i]!) else m) 68719476735
 def compactInputs (m : ℕ) : Set ℕ := {x | ∃ w ∈ compactRaw, x = w &&& m}
-def CompactImp (m L : ℕ) : Prop :=
-  ∀ q < L, ¬ BudgetSol Z0 m (compactTarget &&& m) q 1 (C m (compactInputs m))
-
-def compactMarks (m : ℕ) : List ℕ := (List.range 36).filter (compactTarget &&& m).testBit
 def activeRaw (m : ℕ) (hidden : List ℕ) : List ℕ :=
   ((compactRaw.map (· &&& m)).dedup).filter (fun w => w != 0 && w != m && !hidden.contains w)
-
-def projectedRoots (m K t : ℕ) (hidden : List ℕ) (Q : List (ℕ × ℕ)) : Bool :=
-  (activeRaw m hidden).sublists.any
-    (fun v => projectedCheck m (compactTarget &&& m) (m &&& (m ^^^ (compactTarget &&& m))) (compactMarks m) K t v Q)
-
-lemma compact_inputs_proj {m n : ℕ} (hn : n &&& m = n) {S : Finset ℕ}
-    (hs : (S : Set ℕ) ⊆ compactInputs m) : Im n S ⊆ compactInputs n := by
-  rintro z ⟨x,hx,rfl⟩
-  obtain ⟨w,hw,rfl⟩ := hs hx
-  refine ⟨w,hw,?_⟩
-  change (w &&& m) &&& n = w &&& n
-  rw [Nat.and_assoc,Nat.and_comm m n,hn]
-
-set_option maxHeartbeats 450000 in
-theorem compactImp_of_projected {m K : ℕ} {hidden : List ℕ} {Q : List (ℕ × ℕ)}
-    (varies0 : compactTarget &&& m ≠ 0) (varies1 : compactTarget &&& m ≠ m)
-    (forbidden : ∀ w ∈ hidden, ∃ n, n &&& m = n ∧ Cst n w ∧ CompactImp n K ∧
-      compactTarget &&& n ≠ 0 ∧ compactTarget &&& n ≠ n)
-    (lanes : ∀ e ∈ Q, e.1 &&& m = e.1 ∧ CompactImp e.1 e.2 ∧
-      compactTarget &&& e.1 ≠ 0 ∧ compactTarget &&& e.1 ≠ e.1)
-    (checked : ∀ t ≤ 1, projectedRoots m K t hidden Q = false) : CompactImp m (K+1) := by
-  classical
-  intro q hq sat
-  let target := compactTarget &&& m
-  let input := C m (compactInputs m)
-  obtain ⟨k, hk', t, signs, S, hs, min⟩ := sat.minimalLive (fun _ member => Or.inr member)
-  have hkK : k ≤ K := by omega
-  have hinside : ∀ x ∈ S, x &&& m = x := by
-    intro x hx
-    rcases hs hx with ⟨w,hw,rfl⟩ | e
-    · simp [Nat.and_assoc]
-    · simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at e
-      rcases e with rfl | rfl <;> simp
-  obtain ⟨notZero,notOne⟩ := min.proper (by simp [target,Nat.and_assoc]) varies0 varies1 hinside
-  have hraw : (S : Set ℕ) ⊆ compactInputs m := by
-    intro x hx
-    rcases hs hx with hx | hx
-    · exact hx
-    · simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hx
-      rcases hx with zero | one
-      · exact (notZero (zero ▸ ‹x ∈ (S : Set ℕ)›)).elim
-      · exact (notOne (one ▸ ‹x ∈ (S : Set ℕ)›)).elim
-  have notHidden (x : ℕ) (hx : x ∈ S) : x ∉ hidden := by
-    intro bad
-    obtain ⟨n, inside, constant, floor, v0, v1⟩ := forbidden x bad
-    have value : target &&& n = compactTarget &&& n := by
-      simp only [target,Nat.and_assoc]; rw [Nat.and_comm m n,inside]
-    obtain ⟨r, cost, projected⟩ := min.flat inside
-      (by rwa [value]) (by rwa [value])
-    have nonzero : 0 < (S.filter (Cst n)).card := Finset.card_pos.mpr
-      ⟨x, Finset.mem_filter.mpr ⟨hx,constant⟩⟩
-    rw [value] at projected
-    exact floor r (by omega) (projected.mono le_rfl signs (C_mono (compact_inputs_proj inside hraw)))
-  have consists (x : ℕ) (hx : x ∈ S) : x ∈ activeRaw m hidden := by
-    obtain ⟨w,hw,rfl⟩ := hraw hx
-    have hz : w &&& m ≠ 0 := fun e => notZero (e ▸ hx)
-    have ho : w &&& m ≠ m := fun e => notOne (e ▸ hx)
-    simp [activeRaw, hz, ho, notHidden _ hx]
-    exact ⟨w,hw,rfl⟩
-  let stock := (activeRaw m hidden).filter (fun w => decide (w ∈ S))
-  have shape : stock.toFinset = S := by
-    ext x; simp only [stock,List.mem_toFinset,List.mem_filter,decide_eq_true_eq]
-    exact ⟨fun h => h.2, fun h => ⟨consists x h,h⟩⟩
-  have hsubl : stock ∈ (activeRaw m hidden).sublists :=
-    List.mem_sublists.mpr List.filter_sublist
-  have hnd : stock.Nodup := by
-    unfold stock activeRaw
-    exact List.Nodup.filter _ (List.Nodup.filter _ (List.nodup_dedup _))
-  have marks : ∀ p ∈ compactMarks m, m.testBit p = true ∧ target.testBit p = true := by
-    intro p hp
-    have h := (List.mem_filter.mp hp).2
-    have h' := h
-    rw [Nat.testBit_and,Bool.and_eq_true] at h'
-    exact ⟨h'.2,h⟩
-  have mstock : BudgetMin Z0 m target k t stock.toFinset := by rw [shape]; exact min
-  have cuts : CutReady m target t Q stock.toFinset := by
-    rw [shape]
-    intro e he
-    obtain ⟨inside,floor,v0,v1⟩ := lanes e he
-    have value : target &&& e.1 = compactTarget &&& e.1 := by
-      simp only [target,Nat.and_assoc]
-      rw [Nat.and_comm m e.1,inside]
-    rw [value]
-    exact ⟨inside,v0,v1,fun r hr live => floor r hr
-      (live.mono le_rfl signs (C_mono (compact_inputs_proj inside hraw)))⟩
-  have hw := projectedCheck_sound marks (by simp [target,Nat.and_assoc]) K k t stock Q hkK hnd cuts mstock
-  have overall : projectedRoots m K t hidden Q = true := List.any_eq_true.mpr ⟨stock,hsubl,hw⟩
-  exact Bool.false_ne_true ((checked t signs).symm.trans overall)
 
 def remapTruth : List ℕ → ℕ → ℕ
   | [], _ => 0
@@ -7009,106 +6293,11 @@ lemma duplicateColumns_used_together {k t : ℕ} {S : Finset ℕ}
     have neq : w ≠ 4363141380 := fun e => left (e ▸ hw)
     exact (of_decide_eq_true (List.all_eq_true.mp computed w (words w hw))) neq
 
-lemma BudgetMin.copyWithNewWire {m n T k t x born : ℕ} {S remain : Finset ℕ}
-    (best : BudgetMin R m T k t S) (inside : n &&& m = n)
-    (hasWire : x ∈ S) (fixed : Cst n x)
-    (trueCell : T &&& n ≠ 0) (falseCell : T &&& n ≠ n)
-    (table : List ℕ) (mask : remapTruth table n = m)
-    (target : remapTruth table (T &&& n) = T)
-    (allowed : ∀ w ∈ S, remapTruth table (w &&& n) = 0 ∨
-       (remapTruth table (w &&& n) = w ∧ w ∈ remain) ∨ remapTruth table (w &&& n) = born) :
-    ∃ q < k, BudgetSol Z0 m T q t (insert born (C m remain)) := by
-  obtain ⟨q, saved, projected⟩ := best.flat inside trueCell falseCell
-  have positive : 0 < (S.filter (Cst n)).card :=
-    Finset.card_pos.mpr ⟨x,Finset.mem_filter.mpr ⟨hasWire,fixed⟩⟩
-  have copied := projected.reindexed table
-  rw [mask,target] at copied
-  refine ⟨q, by omega, copied.mono le_rfl le_rfl ?_⟩
-  intro y hy
-  obtain ⟨w,h,rfl⟩ := hy
-  rcases h with h | h
-  · obtain ⟨a,ha,rfl⟩ := h
-    rcases allowed a (by simpa using ha) with zero | ⟨own,stock⟩ | new
-    · exact Or.inr (Or.inr (by simp [zero]))
-    · exact Or.inr (Or.inl (by simpa only [own,Finset.mem_coe] using stock))
-    · exact Or.inl new
-  · simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at h
-    rcases h with rfl | rfl
-    · exact Or.inr (Or.inr (by rw [remapTruth_zero]; simp))
-    · exact Or.inr (Or.inr (by rw [mask]; simp))
-
-lemma joinDuplicateColumns {k t : ℕ} {S : Finset ℕ}
-    (minimum : BudgetMin R 68719476735 compactTarget k t S)
-    (words : ∀ w ∈ S, w ∈ compactRaw)
-    (usesSecond : 34905131040 ∈ S) :
-    ∃ q < k, BudgetSol Z0 68719476735 compactTarget q t
-      (insert (4363141380 ||| 34905131040) (C 68719476735 ((S.erase 4363141380).erase 34905131040))) := by
-  apply minimum.copyWithNewWire (n := 33814345695) (by decide) usesSecond (by decide)
-      (by decide) (by decide) mirror2To5 (by decide +kernel) (by decide +kernel)
-  intro w hw
-  have computed : compactRaw.all (fun a => decide (
-      remapTruth mirror2To5 (a &&& 33814345695) = 0 ∨
-      (remapTruth mirror2To5 (a &&& 33814345695) = a ∧ a ≠ 4363141380 ∧ a ≠ 34905131040) ∨
-      remapTruth mirror2To5 (a &&& 33814345695) = (4363141380 ||| 34905131040))) = true := by
-    decide +kernel
-  rcases of_decide_eq_true (List.all_eq_true.mp computed w (words w hw)) with h | ⟨h,ne1,ne4⟩ | h
-  · exact Or.inl h
-  · exact Or.inr (Or.inl ⟨h, Finset.mem_erase.mpr ⟨ne4,Finset.mem_erase.mpr ⟨ne1,hw⟩⟩⟩)
-  · exact Or.inr (Or.inr h)
-
-def retainedArea : ℕ := 33814345695
-
-def withoutDuplicates : List ℕ :=
-  compactRaw.filter (fun w => w != 4363141380 && w != 34905131040)
-
 def rawImages (m : ℕ) (raw : List ℕ) : Set ℕ :=
   {x | ∃ w ∈ raw, x = w &&& m}
 
 def CompactImpOn (raw : List ℕ) (m lower : ℕ) : Prop :=
   ∀ q < lower, ∀ t, ¬ BudgetSol Z0 m (compactTarget &&& m) q t (C m (rawImages m raw))
-
-lemma fullLowerWithBranches
-    (keep : CompactImpOn compactRaw retainedArea 13)
-    (omitted : CompactImpOn withoutDuplicates retainedArea 14) :
-    CompactImpOn compactRaw 68719476735 14 := by
-  intro q hq s sat
-  obtain ⟨g,hg,t,_,S,hasStock,best⟩ := sat.minimalLive (fun _ member => Or.inr member)
-  have fullBits : compactTarget &&& 68719476735 = compactTarget := by decide
-  have masked : ∀ x ∈ S, x &&& 68719476735 = x := by
-    intro x hx
-    rcases hasStock hx with ⟨w,hw,rfl⟩ | c
-    · simp
-    · simp only [Set.mem_insert_iff,Set.mem_singleton_iff] at c
-      rcases c with rfl | rfl <;> decide
-  obtain ⟨nozero,nofull⟩ := best.proper (by decide) (by decide) (by decide) masked
-  have raw : ∀ x ∈ S, x ∈ compactRaw := by
-    intro x hx
-    rcases hasStock hx with ⟨w,hw,rfl⟩ | c
-    · have checked : compactRaw.all (fun w => (w &&& 68719476735) == w) = true := by decide +kernel
-      rw [Nat.beq_eq.mp (List.all_eq_true.mp checked w hw)]
-      exact hw
-    · simp only [Set.mem_insert_iff,Set.mem_singleton_iff] at c
-      rcases c with rfl | rfl
-      · exact (nozero hx).elim
-      · exact (nofull hx).elim
-  have same := duplicateColumns_used_together (fullBits ▸ best) raw
-  obtain ⟨r,saving,projected⟩ := best.flat (n := retainedArea) (by decide) (by decide) (by decide)
-  have value : (compactTarget &&& 68719476735) &&& retainedArea = compactTarget &&& retainedArea := by decide
-  rw [value] at projected
-  by_cases has : 34905131040 ∈ S
-  · have nonempty : 0 < (S.filter (Cst retainedArea)).card :=
-      Finset.card_pos.mpr ⟨34905131040,Finset.mem_filter.mpr ⟨has,Or.inl (by decide)⟩⟩
-    apply keep r (by omega) t
-    refine projected.mono le_rfl le_rfl (C_mono ?_)
-    rintro w ⟨x,hx,rfl⟩
-    exact ⟨x,raw x hx,rfl⟩
-  · have other : 4363141380 ∉ S := fun h => has (same.mp h)
-    apply omitted r (by omega) t
-    refine projected.mono le_rfl le_rfl (C_mono ?_)
-    rintro w ⟨x,hx,rfl⟩
-    have a : x ≠ 4363141380 := fun h => other (h ▸ hx)
-    have b : x ≠ 34905131040 := fun h => has (h ▸ hx)
-    exact ⟨x,List.mem_filter.mpr ⟨raw x hx,by simp [a,b]⟩,rfl⟩
 
 open PEqualNP.Outside.V_meta_125257__k14_aux.Packed in
 lemma BudgetMin.packedBuild {m T k t : ℕ} {S : Finset ℕ}
@@ -7352,43 +6541,6 @@ lemma getD_mem {S : Set ℕ} {w : List ℕ} (hw : ∀ x ∈ w, x ∈ S) (h0 : 0 
   by_cases h : i < w.length
   · rw [List.getElem?_eq_getElem h]; exact hw _ (List.getElem_mem h)
   · rw [List.getElem?_eq_none (by omega)]; exact h0
-lemma ex_sol {T : ℕ} (gs : List Gate) : ∀ (w : List ℕ) (S : Set ℕ), (∀ x ∈ w, x ∈ S) → 0 ∈ S → m ∈ S →
-    (∀ g ∈ gs, g.op ∈ ({GateOp.and, GateOp.or, GateOp.not} : Set GateOp) ∧ g.inputs.length ≤ 2) →
-    (∃ i, (ex m gs w).getD i 0 = T) → Sol Z0 m T gs.length S := by
-  induction gs with
-  | nil =>
-    rintro w S hw h0 _ _ ⟨i, rfl⟩
-    exact .done (getD_mem hw h0 i)
-  | cons g gs ih =>
-    intro w S hw h0 hm hg hT
-    have hgs := fun x hx => hg x (List.mem_cons_of_mem _ hx)
-    have rd := fun i => getD_mem hw h0 i
-    have stay : gv m w g ∈ S → Sol Z0 m T (g :: gs).length S := fun h =>
-      (ih (w ++ [gv m w g]) S (fun x hx => by
-        simp only [List.mem_append, List.mem_singleton] at hx
-        rcases hx with hx | rfl
-        · exact hw x hx
-        · exact h) h0 hm hgs hT).mono (by simp) subset_rfl
-    have go : Sol Z0 m T gs.length (insert (gv m w g) S) := ih (w ++ [gv m w g]) _ (fun x hx => by
-        simp only [List.mem_append, List.mem_singleton] at hx
-        rcases hx with hx | rfl
-        · exact Or.inr (hw x hx)
-        · exact Or.inl rfl) (Or.inr h0) (Or.inr hm) hgs hT
-    obtain ⟨hop, hlen⟩ := hg g List.mem_cons_self
-    obtain ⟨o, l⟩ := g
-    simp only [Set.mem_insert_iff, Set.mem_singleton_iff] at hop
-    rcases hop with rfl | rfl | rfl
-    · match l with
-      | [] => exact stay hm
-      | [i] => exact stay (rd i)
-      | i :: j :: _ => exact .bi (d := false) (rd i) (rd j) (al0 _ _ _) go
-    · match l with
-      | [] => exact stay h0
-      | [i] => exact stay (rd i)
-      | i :: j :: _ => exact .bi (d := true) (rd i) (rd j) (al0 _ _ _) go
-    · match l with
-      | [] => exact stay hm
-      | i :: _ => exact .un (rd i) go
 def countsAsNot (g : Gate) : Bool :=
   @decide (g.op = GateOp.not) (lineDegreeGateOpDecEq g.op GateOp.not)
 
