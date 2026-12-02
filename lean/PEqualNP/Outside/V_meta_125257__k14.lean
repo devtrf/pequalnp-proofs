@@ -223,6 +223,25 @@ theorem liveTrace_tight (D : α → Prop) (hd : D goal)
 
 end Live
 
+lemma reachAv_union_subset {α : Type} [DecidableEq α]
+    {bop : α → α → Finset α} {uop : α → Finset α}
+    {k : ℕ} {base start reached : Finset α}
+    (hbase : base ⊆ start) (hreach : reachAv bop uop k start reached) :
+    reachAv bop uop k start (base ∪ reached) := by
+  induction k generalizing start with
+  | zero => exact Finset.union_subset hbase hreach
+  | succ k ih =>
+    rcases hreach with h | ⟨a,ha,b,hb,hab,z,hz,h⟩ | ⟨a,ha,z,hz,h⟩
+    · exact Or.inl (ih hbase h)
+    · exact Or.inr (Or.inl ⟨a,ha,b,hb,hab,z,hz,ih (hbase.trans (Finset.subset_insert _ _)) h⟩)
+    · exact Or.inr (Or.inr ⟨a,ha,z,hz,ih (hbase.trans (Finset.subset_insert _ _)) h⟩)
+
+lemma reachAv_union_initial {α : Type} [DecidableEq α]
+    {bop : α → α → Finset α} {uop : α → Finset α}
+    {k : ℕ} {start reached : Finset α} (h : reachAv bop uop k start reached) :
+    reachAv bop uop k start (start ∪ reached) :=
+  reachAv_union_subset (Finset.Subset.refl _) h
+
 section Por
 
 variable (bop : ℕ → ℕ → Finset ℕ) (uop : ℕ → Finset ℕ) (goal : ℕ)
@@ -544,44 +563,44 @@ theorem brec {α : Type} (f t : α) (c : Bool) :
     (Bool.rec (motive := fun _ => α) f t c) = if c = true then t else f := by
   cases c <;> rfl
 
-def laneVal (x l : ℕ) : ℕ := (x >>> (6 * l)) &&& 63
+def laneVal (x l : ℕ) : ℕ := (x >>> (5 * l)) &&& 31
 
-lemma laneVal_eq (x l : ℕ) : laneVal x l = (x / 64 ^ l) % 64 := by
+lemma laneVal_eq (x l : ℕ) : laneVal x l = (x / 32 ^ l) % 32 := by
   unfold laneVal
-  have h63 : (63 : ℕ) = 2 ^ 6 - 1 := by decide
-  have h64 : (64 : ℕ) ^ l = 2 ^ (6 * l) := by
-    have : (64 : ℕ) = 2 ^ 6 := by decide
+  have h63 : (31 : ℕ) = 2 ^ 5 - 1 := by decide
+  have h64 : (32 : ℕ) ^ l = 2 ^ (5 * l) := by
+    have : (32 : ℕ) = 2 ^ 5 := by decide
     rw [this, ← Nat.pow_mul]
   rw [Nat.shiftRight_eq_div_pow, h63, Nat.and_two_pow_sub_one_eq_mod, h64]
 
-lemma laneVal_zero (x : ℕ) : laneVal x 0 = x % 64 := by rw [laneVal_eq]; simp
+lemma laneVal_zero (x : ℕ) : laneVal x 0 = x % 32 := by rw [laneVal_eq]; simp
 
-lemma laneVal_succ (x l : ℕ) : laneVal x (l + 1) = laneVal (x / 64) l := by
+lemma laneVal_succ (x l : ℕ) : laneVal x (l + 1) = laneVal (x / 32) l := by
   rw [laneVal_eq, laneVal_eq, Nat.div_div_eq_div_mul, Nat.pow_succ, Nat.mul_comm]
 
-lemma laneVal_lt64 (x l : ℕ) : laneVal x l < 64 := by
+lemma laneVal_lt64 (x l : ℕ) : laneVal x l < 32 := by
   rw [laneVal_eq]; exact Nat.mod_lt _ (by decide)
 
-lemma laneVal_eq_zero_of_lt {x L l : ℕ} (hx : x < 64 ^ L) (hl : L ≤ l) : laneVal x l = 0 := by
+lemma laneVal_eq_zero_of_lt {x L l : ℕ} (hx : x < 32 ^ L) (hl : L ≤ l) : laneVal x l = 0 := by
   rw [laneVal_eq]
-  have hle : 64 ^ L ≤ 64 ^ l := Nat.pow_le_pow_right (by decide) hl
+  have hle : 32 ^ L ≤ 32 ^ l := Nat.pow_le_pow_right (by decide) hl
   rw [Nat.div_eq_of_lt (lt_of_lt_of_le hx hle)]
 
 lemma laneVal_land (x y l : ℕ) : laneVal (x &&& y) l = laneVal x l &&& laneVal y l := by
   unfold laneVal
   apply Nat.eq_of_testBit_eq; intro r
   simp only [Nat.testBit_land, Nat.testBit_shiftRight]
-  cases x.testBit (6 * l + r) <;> cases y.testBit (6 * l + r) <;> cases (63 : ℕ).testBit r <;> rfl
+  cases x.testBit (5 * l + r) <;> cases y.testBit (5 * l + r) <;> cases (31 : ℕ).testBit r <;> rfl
 
 lemma laneVal_lor (x y l : ℕ) : laneVal (x ||| y) l = laneVal x l ||| laneVal y l := by
   unfold laneVal
   apply Nat.eq_of_testBit_eq; intro r
   simp only [Nat.testBit_land, Nat.testBit_lor, Nat.testBit_shiftRight]
-  cases x.testBit (6 * l + r) <;> cases y.testBit (6 * l + r) <;> cases (63 : ℕ).testBit r <;> rfl
+  cases x.testBit (5 * l + r) <;> cases y.testBit (5 * l + r) <;> cases (31 : ℕ).testBit r <;> rfl
 
-lemma laneVal_add_packed : ∀ (L x y : ℕ), x < 64 ^ L → y < 64 ^ L →
-    (∀ l < L, laneVal x l + laneVal y l < 64) →
-    x + y < 64 ^ L ∧ ∀ l < L, laneVal (x + y) l = laneVal x l + laneVal y l := by
+lemma laneVal_add_packed : ∀ (L x y : ℕ), x < 32 ^ L → y < 32 ^ L →
+    (∀ l < L, laneVal x l + laneVal y l < 32) →
+    x + y < 32 ^ L ∧ ∀ l < L, laneVal (x + y) l = laneVal x l + laneVal y l := by
   intro L; induction L with
   | zero =>
     intro x y hx hy _
@@ -590,24 +609,24 @@ lemma laneVal_add_packed : ∀ (L x y : ℕ), x < 64 ^ L → y < 64 ^ L →
     subst hx0 hy0; exact ⟨by decide, fun l hl => by omega⟩
   | succ L ih =>
     intro x y hx hy hsum
-    have hx' : x / 64 < 64 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hx)
-    have hy' : y / 64 < 64 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hy)
-    have h0 : x % 64 + y % 64 < 64 := by simpa [laneVal_zero] using hsum 0 (Nat.zero_lt_succ L)
-    have htail : ∀ l < L, laneVal (x / 64) l + laneVal (y / 64) l < 64 := fun l hl => by
+    have hx' : x / 32 < 32 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hx)
+    have hy' : y / 32 < 32 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hy)
+    have h0 : x % 32 + y % 32 < 32 := by simpa [laneVal_zero] using hsum 0 (Nat.zero_lt_succ L)
+    have htail : ∀ l < L, laneVal (x / 32) l + laneVal (y / 32) l < 32 := fun l hl => by
       simpa [laneVal_succ] using hsum (l + 1) (Nat.succ_lt_succ hl)
-    obtain ⟨hlt', hl_eq⟩ := ih (x / 64) (y / 64) hx' hy' htail
-    have hdiv : (x + y) / 64 = x / 64 + y / 64 := by omega
-    have hmod : (x + y) % 64 = x % 64 + y % 64 := by omega
+    obtain ⟨hlt', hl_eq⟩ := ih (x / 32) (y / 32) hx' hy' htail
+    have hdiv : (x + y) / 32 = x / 32 + y / 32 := by omega
+    have hmod : (x + y) % 32 = x % 32 + y % 32 := by omega
     refine ⟨?_, fun l hl => ?_⟩
-    · have : 64 ^ (L + 1) = 64 * 64 ^ L := by rw [Nat.pow_succ, Nat.mul_comm]
+    · have : 32 ^ (L + 1) = 32 * 32 ^ L := by rw [Nat.pow_succ, Nat.mul_comm]
       omega
     · cases l with
       | zero => rw [laneVal_zero, laneVal_zero, laneVal_zero, hmod]
       | succ l => rw [laneVal_succ, laneVal_succ, laneVal_succ, hdiv]; exact hl_eq l (Nat.lt_of_succ_lt_succ hl)
 
-lemma laneVal_sub_packed : ∀ (L x y : ℕ), x < 64 ^ L → y < 64 ^ L →
+lemma laneVal_sub_packed : ∀ (L x y : ℕ), x < 32 ^ L → y < 32 ^ L →
     (∀ l < L, laneVal y l ≤ laneVal x l) →
-    x - y < 64 ^ L ∧ ∀ l < L, laneVal (x - y) l = laneVal x l - laneVal y l := by
+    x - y < 32 ^ L ∧ ∀ l < L, laneVal (x - y) l = laneVal x l - laneVal y l := by
   intro L; induction L with
   | zero =>
     intro x y hx hy _
@@ -616,28 +635,28 @@ lemma laneVal_sub_packed : ∀ (L x y : ℕ), x < 64 ^ L → y < 64 ^ L →
     subst hx0 hy0; exact ⟨by decide, fun l hl => by omega⟩
   | succ L ih =>
     intro x y hx hy hle
-    have hx' : x / 64 < 64 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hx)
-    have hy' : y / 64 < 64 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hy)
-    have h0 : y % 64 ≤ x % 64 := by simpa [laneVal_zero] using hle 0 (Nat.zero_lt_succ L)
-    have htail : ∀ l < L, laneVal (y / 64) l ≤ laneVal (x / 64) l := fun l hl => by
+    have hx' : x / 32 < 32 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hx)
+    have hy' : y / 32 < 32 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hy)
+    have h0 : y % 32 ≤ x % 32 := by simpa [laneVal_zero] using hle 0 (Nat.zero_lt_succ L)
+    have htail : ∀ l < L, laneVal (y / 32) l ≤ laneVal (x / 32) l := fun l hl => by
       simpa [laneVal_succ] using hle (l + 1) (Nat.succ_lt_succ hl)
-    obtain ⟨hlt', hl_eq⟩ := ih (x / 64) (y / 64) hx' hy' htail
-    have hge_div : y / 64 ≤ x / 64 := by
+    obtain ⟨hlt', hl_eq⟩ := ih (x / 32) (y / 32) hx' hy' htail
+    have hge_div : y / 32 ≤ x / 32 := by
       by_contra hlt
-      have hgt : x / 64 < y / 64 := Nat.lt_of_not_le hlt
-      have : ∀ (k a b : ℕ), a < 64 ^ k → b < 64 ^ k → (∀ l < k, laneVal b l ≤ laneVal a l) → b ≤ a := by
+      have hgt : x / 32 < y / 32 := Nat.lt_of_not_le hlt
+      have : ∀ (k a b : ℕ), a < 32 ^ k → b < 32 ^ k → (∀ l < k, laneVal b l ≤ laneVal a l) → b ≤ a := by
         intro k; induction k with
         | zero => intro a b ha hb _; simp at ha hb; omega
         | succ k ihk =>
           intro a b ha hb h
-          have ha' : a / 64 < 64 ^ k := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using ha)
-          have hb' : b / 64 < 64 ^ k := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hb)
-          have hhd : b % 64 ≤ a % 64 := by simpa [laneVal_zero] using h 0 (Nat.zero_lt_succ k)
-          have htl := ihk (a / 64) (b / 64) ha' hb' (fun l hl => by simpa [laneVal_succ] using h (l + 1) (Nat.succ_lt_succ hl))
+          have ha' : a / 32 < 32 ^ k := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using ha)
+          have hb' : b / 32 < 32 ^ k := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hb)
+          have hhd : b % 32 ≤ a % 32 := by simpa [laneVal_zero] using h 0 (Nat.zero_lt_succ k)
+          have htl := ihk (a / 32) (b / 32) ha' hb' (fun l hl => by simpa [laneVal_succ] using h (l + 1) (Nat.succ_lt_succ hl))
           omega
-      exact absurd (this L (x / 64) (y / 64) hx' hy' htail) (Nat.not_le_of_gt hgt)
-    have hdiv : (x - y) / 64 = x / 64 - y / 64 := by omega
-    have hmod : (x - y) % 64 = x % 64 - y % 64 := by omega
+      exact absurd (this L (x / 32) (y / 32) hx' hy' htail) (Nat.not_le_of_gt hgt)
+    have hdiv : (x - y) / 32 = x / 32 - y / 32 := by omega
+    have hmod : (x - y) % 32 = x % 32 - y % 32 := by omega
     refine ⟨lt_of_le_of_lt (Nat.sub_le x y) hx, fun l hl => ?_⟩
     cases l with
     | zero => rw [laneVal_zero, laneVal_zero, laneVal_zero, hmod]
@@ -645,19 +664,19 @@ lemma laneVal_sub_packed : ∀ (L x y : ℕ), x < 64 ^ L → y < 64 ^ L →
 
 def packedGuard : ℕ → ℕ
   | 0 => 0
-  | L + 1 => 32 + 64 * packedGuard L
+  | L + 1 => 16 + 32 * packedGuard L
 
 def packedBInit (K : ℕ) : List (ℕ × ℕ) → ℕ
   | [] => 0
-  | (_, lb) :: rest => (32 + K - lb) + 64 * packedBInit K rest
+  | (_, lb) :: rest => (16 + K - lb) + 32 * packedBInit K rest
 
-lemma packedGuard_lt (L : ℕ) : packedGuard L < 64 ^ L := by
+lemma packedGuard_lt (L : ℕ) : packedGuard L < 32 ^ L := by
   induction L with
   | zero => decide
   | succ L ih =>
     unfold packedGuard; rw [Nat.pow_succ, Nat.mul_comm]; omega
 
-lemma laneVal_packedGuard (L l : ℕ) (hl : l < L) : laneVal (packedGuard L) l = 32 := by
+lemma laneVal_packedGuard (L l : ℕ) (hl : l < L) : laneVal (packedGuard L) l = 16 := by
   induction L generalizing l with
   | zero => omega
   | succ L ih =>
@@ -666,11 +685,11 @@ lemma laneVal_packedGuard (L l : ℕ) (hl : l < L) : laneVal (packedGuard L) l =
     | zero => rw [laneVal_zero]; omega
     | succ l =>
       rw [laneVal_succ]
-      have hdiv : (32 + 64 * packedGuard L) / 64 = packedGuard L := by omega
+      have hdiv : (16 + 32 * packedGuard L) / 32 = packedGuard L := by omega
       rw [hdiv]; exact ih l (Nat.lt_of_succ_lt_succ hl)
 
-lemma laneVal_guard_iff : ∀ (L x : ℕ), x < 64 ^ L →
-    (x &&& packedGuard L = packedGuard L ↔ ∀ l < L, 32 ≤ laneVal x l) := by
+lemma laneVal_guard_iff : ∀ (L x : ℕ), x < 32 ^ L →
+    (x &&& packedGuard L = packedGuard L ↔ ∀ l < L, 16 ≤ laneVal x l) := by
   intro L; induction L with
   | zero =>
     intro x hx
@@ -678,40 +697,40 @@ lemma laneVal_guard_iff : ∀ (L x : ℕ), x < 64 ^ L →
     subst hx0; simp [packedGuard]
   | succ L ih =>
     intro x hx
-    have hx' : x / 64 < 64 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hx)
-    have hsplit : ∀ a b : ℕ, (a &&& b = b) ↔ (a % 64 &&& b % 64 = b % 64 ∧ (a / 64) &&& (b / 64) = b / 64) := by
+    have hx' : x / 32 < 32 ^ L := Nat.div_lt_of_lt_mul (by simpa [Nat.pow_succ, Nat.mul_comm] using hx)
+    have hsplit : ∀ a b : ℕ, (a &&& b = b) ↔ (a % 32 &&& b % 32 = b % 32 ∧ (a / 32) &&& (b / 32) = b / 32) := by
       intro a b
       constructor
       · intro h; constructor
         · apply Nat.eq_of_testBit_eq; intro r
-          have h64 : (64 : ℕ) = 2 ^ 6 := by decide
+          have h64 : (32 : ℕ) = 2 ^ 5 := by decide
           rw [Nat.testBit_land, h64, Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
-          by_cases hr : r < 6
+          by_cases hr : r < 5
           · simp only [hr, decide_true, Bool.true_and]; rw [← Nat.testBit_land, h]
           · simp [hr]
         · apply Nat.eq_of_testBit_eq; intro r
-          have h64 : (64 : ℕ) = 2 ^ 6 := by decide
+          have h64 : (32 : ℕ) = 2 ^ 5 := by decide
           rw [Nat.testBit_land, h64, Nat.testBit_div_two_pow, Nat.testBit_div_two_pow, ← Nat.testBit_land, h]
       · rintro ⟨hlo, hhi⟩
         apply Nat.eq_of_testBit_eq; intro r
-        by_cases hr : r < 6
-        · have h64 : (64 : ℕ) = 2 ^ 6 := by decide
+        by_cases hr : r < 5
+        · have h64 : (32 : ℕ) = 2 ^ 5 := by decide
           have h1 := congrArg (fun n => n.testBit r) hlo
           rw [Nat.testBit_land, h64, Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow] at h1
           simp only [hr, decide_true, Bool.true_and] at h1
           rw [Nat.testBit_land]; exact h1
-        · have h64 : (64 : ℕ) = 2 ^ 6 := by decide
-          have hr' : r = (r - 6) + 6 := by omega
-          have h1 := congrArg (fun n => n.testBit (r - 6)) hhi
+        · have h64 : (32 : ℕ) = 2 ^ 5 := by decide
+          have hr' : r = (r - 5) + 5 := by omega
+          have h1 := congrArg (fun n => n.testBit (r - 5)) hhi
           rw [Nat.testBit_land, h64, Nat.testBit_div_two_pow, Nat.testBit_div_two_pow] at h1
           rw [hr', Nat.testBit_land]; exact h1
     rw [hsplit]
     unfold packedGuard
-    have hm : (32 + 64 * packedGuard L) % 64 = 32 := by omega
-    have hd : (32 + 64 * packedGuard L) / 64 = packedGuard L := by omega
-    rw [hm, hd, ih (x / 64) hx']
-    have hbit32 : ∀ v < 64, (v &&& 32 = 32 ↔ 32 ≤ v) := by decide
-    rw [hbit32 (x % 64) (Nat.mod_lt x (by decide))]
+    have hm : (16 + 32 * packedGuard L) % 32 = 16 := by omega
+    have hd : (16 + 32 * packedGuard L) / 32 = packedGuard L := by omega
+    rw [hm, hd, ih (x / 32) hx']
+    have hbit32 : ∀ v < 32, (v &&& 16 = 16 ↔ 16 ≤ v) := by decide
+    rw [hbit32 (x % 32) (Nat.mod_lt x (by decide))]
     constructor
     · rintro ⟨h0, htl⟩ l hl
       cases l with
@@ -721,15 +740,15 @@ lemma laneVal_guard_iff : ∀ (L x : ℕ), x < 64 ^ L →
         fun l hl => by simpa [laneVal_succ] using h (l + 1) (Nat.succ_lt_succ hl)⟩
 
 lemma packedBInit_props (K : ℕ) (lanes : List (ℕ × ℕ))
-    (hK : K ≤ 30) (hLb : ∀ p ∈ lanes, 1 ≤ p.2 ∧ p.2 ≤ 20 + K) :
-    packedBInit K lanes < 64 ^ lanes.length ∧
-    ∀ l < lanes.length, laneVal (packedBInit K lanes) l = 32 + K - (lanes.getD l (0, 0)).2 := by
+    (hK : K ≤ 14) (hLb : ∀ p ∈ lanes, 1 ≤ p.2 ∧ p.2 ≤ 10 + K) :
+    packedBInit K lanes < 32 ^ lanes.length ∧
+    ∀ l < lanes.length, laneVal (packedBInit K lanes) l = 16 + K - (lanes.getD l (0, 0)).2 := by
   induction lanes with
   | nil => exact ⟨by simp [packedBInit], fun l hl => by simp at hl⟩
   | cons p rest ih =>
     have hp := hLb p (by simp)
     obtain ⟨hlt, hl_eq⟩ := ih (fun q hq => hLb q (List.mem_cons_of_mem _ hq))
-    have hval : 32 + K - p.2 < 64 := by omega
+    have hval : 16 + K - p.2 < 32 := by omega
     unfold packedBInit
     refine ⟨?_, fun l hl => ?_⟩
     · simp only [List.length_cons, Nat.pow_succ, Nat.mul_comm]; omega
@@ -737,10 +756,10 @@ lemma packedBInit_props (K : ℕ) (lanes : List (ℕ × ℕ))
       | zero => rw [laneVal_zero]; simp only [List.getD_cons_zero]; omega
       | succ l =>
         rw [laneVal_succ]
-        have hdiv : ((32 + K - p.2) + 64 * packedBInit K rest) / 64 = packedBInit K rest := by omega
+        have hdiv : ((16 + K - p.2) + 32 * packedBInit K rest) / 32 = packedBInit K rest := by omega
         rw [hdiv]; simpa [List.getD_cons_succ] using hl_eq l (Nat.lt_of_succ_lt_succ hl)
 
-lemma lt_64_pow_land_left {x y L : ℕ} (hx : x < 64 ^ L) : x &&& y < 64 ^ L :=
+lemma lt_64_pow_land_left {x y L : ℕ} (hx : x < 32 ^ L) : x &&& y < 32 ^ L :=
   lt_of_le_of_lt Nat.and_le_left hx
 
 lemma bit01_or {u v : ℕ} (hu : u ≤ 1) (hv : v ≤ 1) : (u ||| v) ≤ 1 ∧ ((u ||| v) = 1 → u = 1 ∨ v = 1) := by
@@ -774,9 +793,9 @@ lemma bit01_le1_or {u v x y : ℕ} (h1 : u ≤ 1) (h2 : v ≤ 1) (h3 : x ≤ 1) 
   rcases (by omega : u = 0 ∨ u = 1) with rfl | rfl <;> rcases (by omega : v = 0 ∨ v = 1) with rfl | rfl <;>
   rcases (by omega : x = 0 ∨ x = 1) with rfl | rfl <;> rcases (by omega : y = 0 ∨ y = 1) with rfl | rfl <;> decide
 
-lemma lt_64_pow_lor {x y L : ℕ} (hx : x < 64 ^ L) (hy : y < 64 ^ L) : x ||| y < 64 ^ L := by
-  have h64 : (64 : ℕ) ^ L = 2 ^ (6 * L) := by
-    have : (64 : ℕ) = 2 ^ 6 := by decide
+lemma lt_64_pow_lor {x y L : ℕ} (hx : x < 32 ^ L) (hy : y < 32 ^ L) : x ||| y < 32 ^ L := by
+  have h64 : (32 : ℕ) ^ L = 2 ^ (5 * L) := by
+    have : (32 : ℕ) = 2 ^ 5 := by decide
     rw [this, ← Nat.pow_mul]
   rw [h64] at hx hy ⊢
   exact Nat.or_lt_two_pow hx hy
@@ -1140,6 +1159,8 @@ structure St where
   pz : ℕ
   ws : List W
 
+abbrev GateBonus := ℕ → ℕ → W → Option W → ℕ
+
 section FastEval
 
 def st (n : ℕ) (f : ℕ → Bool) : Bool :=
@@ -1358,14 +1379,15 @@ def callChk (m60 : ℕ) (chkT chkS : Bool) (next : ℕ → ℕ → List W → Bo
     (Bool.rec (motive := fun _ => Bool) false (next ls z c) (Nat.beq (ncuts false c) m60))
     chkT
 
-def bOne (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
+def bOne (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
     (a b : W) (sa sb pmCut : ℕ) (pre mid post : List W) (isOr : Bool) : Bool :=
   st (Bool.rec (motive := fun _ => ℕ) (Nat.land a.tt b.tt) (Nat.lor a.tt b.tt) isOr) fun tt =>
     Bool.rec (motive := fun _ => Bool) false
       (st (Bool.rec (motive := fun _ => ℕ) (Nat.lor a.a b.a) (Nat.land a.a b.a) isOr) fun x =>
        st (Bool.rec (motive := fun _ => ℕ) (Nat.land a.b b.b) (Nat.lor a.b b.b) isOr) fun y =>
        st (Nat.lor x y) fun zc =>
-       st (Nat.sub (Nat.add pz (Nat.land a.c b.c)) zc) fun pz0 =>
+       st (Nat.sub (Nat.add pz (Nat.land a.c b.c)) zc) fun balance =>
+       st (Nat.sub balance (bonus balance tt a (some b))) fun pz0 =>
          Bool.rec (motive := fun _ => Bool) false
            (Bool.rec (motive := fun _ => Bool) false
              (st (Bool.rec (motive := fun _ => ℕ) (Nat.land a.lo b.lo) (Nat.lor a.lo b.lo) isOr) fun zlo =>
@@ -1408,25 +1430,25 @@ def bOne (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ 
            (Nat.beq (Nat.land pz0 guard) guard))
       (porOk ls a.tt b.tt tt)
 
-def bInner (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
+def bInner (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
     (a : W) (sa : ℕ) (pre : List W) (rem mid : List W) (pmCut : ℕ) : Bool :=
   List.rec (motive := fun _ => List W → ℕ → Bool) (fun _ _ => false)
     (fun b post ih mid pmCut =>
       st (wsep d b) fun sb =>
         Bool.rec (motive := fun _ => Bool)
           (Bool.rec (motive := fun _ => Bool) (ih (b :: mid) (Nat.lor pmCut sb)) true
-            (bOne cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post true))
+            (bOne bonus cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post true))
           true
-          (bOne cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post false))
+          (bOne bonus cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post false))
     rem mid pmCut
 
-def bOuter (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
+def bOuter (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
     (rem pre : List W) (preCut : ℕ) : Bool :=
   List.rec (motive := fun _ => List W → ℕ → Bool) (fun _ _ => false)
     (fun a rest ih pre preCut =>
       st (wsep d a) fun sa =>
         Bool.rec (motive := fun _ => Bool) (ih (a :: pre) (Nat.lor preCut sa)) true
-          (bInner cell m60 guard d maxNext sz ls pz next ws a sa pre rest [] preCut))
+          (bInner bonus cell m60 guard d maxNext sz ls pz next ws a sa pre rest [] preCut))
     rem pre preCut
 
 def uOne (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool) (ws : List W)
@@ -1465,18 +1487,18 @@ def uAux (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ 
         (uOne cell m60 guard d maxNext sz ls pz next ws a preCut pre post))
     rem pre preCut
 
-def stepF (cell target m60 guard : ℕ) (nk : ℕ) (next : ℕ → ℕ → List W → Bool) (ls pz : ℕ) (ws : List W) : Bool :=
+def stepF (bonus : GateBonus) (cell target m60 guard : ℕ) (nk : ℕ) (next : ℕ → ℕ → List W → Bool) (ls pz : ℕ) (ws : List W) : Bool :=
   st (lenW ws) fun sz =>
     st (Nat.succ nk) fun maxNext =>
       orB (isGoalW target ws)
         (Bool.rec (motive := fun _ => Bool)
-          (orB (bOuter cell m60 guard true maxNext sz ls pz next ws ws [] 0)
+          (orB (bOuter bonus cell m60 guard true maxNext sz ls pz next ws ws [] 0)
                (uAux cell m60 guard true maxNext sz ls pz next ws ws [] 0))
-          (Bool.rec (motive := fun _ => Bool) false (bOuter cell m60 guard false maxNext sz ls pz next ws ws [] 0)
+          (Bool.rec (motive := fun _ => Bool) false (bOuter bonus cell m60 guard false maxNext sz ls pz next ws ws [] 0)
             (Nat.beq (ncuts false ws) m60))
           (Nat.beq sz (Nat.succ maxNext)))
 
-def noptF (cell target ngoal m60 guard : ℕ) : ℕ → ℕ → ℕ → List W → Bool :=
+def noptF (bonus : GateBonus) (cell target ngoal m60 guard : ℕ) : ℕ → ℕ → ℕ → List W → Bool :=
   Nat.rec (motive := fun _ => ℕ → ℕ → List W → Bool)
     (fun _ _ ws => isGoalW target ws)
     (fun k ih =>
@@ -1485,7 +1507,7 @@ def noptF (cell target ngoal m60 guard : ℕ) : ℕ → ℕ → ℕ → List W �
         (fun k1 _ =>
           Nat.rec (motive := fun _ => ℕ → ℕ → List W → Bool)
             (fun _ _ ws => reach2W cell target ngoal ws)
-            (fun k2 _ => stepF cell target m60 guard (Nat.succ (Nat.succ k2)) ih)
+            (fun k2 _ => stepF bonus cell target m60 guard (Nat.succ (Nat.succ k2)) ih)
             k1)
         k)
 
@@ -1501,14 +1523,15 @@ theorem callChk_eq (m60 : ℕ) (chkT chkS : Bool) (next : ℕ → ℕ → List W
   unfold callChk keepChk; simp only [brec]
   cases chkT <;> cases chkS <;> cases Nat.beq (ncuts false c) m60 <;> cases disjPair m60 c <;> simp
 
-def kidsBOne (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W)
+def kidsBOne (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W)
     (a b : W) (sa sb pmCut : ℕ) (r post : List W) (isOr : Bool) : List St :=
   let tt := if isOr then Nat.lor a.tt b.tt else Nat.land a.tt b.tt
   if !porOk ls a.tt b.tt tt then [] else
   let x := if isOr then Nat.land a.a b.a else Nat.lor a.a b.a
   let y := if isOr then Nat.lor a.b b.b else Nat.land a.b b.b
   let zc := Nat.lor x y
-  let pz0 := Nat.sub (Nat.add pz (Nat.land a.c b.c)) zc
+  let balance := Nat.sub (Nat.add pz (Nat.land a.c b.c)) zc
+  let pz0 := Nat.sub balance (bonus balance tt a (some b))
   if !Nat.beq (Nat.land pz0 guard) guard then [] else
   if !isFreshW cell tt ws then [] else
   let zlo := if isOr then Nat.lor a.lo b.lo else Nat.land a.lo b.lo
@@ -1528,22 +1551,22 @@ def kidsBOne (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : Li
    if Nat.ble (Nat.succ sz) maxNext && Nat.beq (Nat.land pzab guard) guard
    then keepChk m60 (d && Nat.beq (Nat.succ sz) maxNext) (d && Nat.beq (Nat.succ (Nat.succ sz)) maxNext) tt pzab (nw :: a :: b :: r) else [])
 
-def kidsBInner (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W) (a : W) (sa : ℕ) (pre : List W) :
+def kidsBInner (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W) (a : W) (sa : ℕ) (pre : List W) :
     List W → List W → ℕ → List St
   | [], _, _ => []
   | b :: post, mid, pmCut =>
     let sb := wsep d b
     let r := rOfW pre mid post
-    kidsBOne cell m60 guard d maxNext sz ls pz ws a b sa sb pmCut r post false ++
-    kidsBOne cell m60 guard d maxNext sz ls pz ws a b sa sb pmCut r post true ++
-    kidsBInner cell m60 guard d maxNext sz ls pz ws a sa pre post (b :: mid) (Nat.lor pmCut sb)
+    kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b sa sb pmCut r post false ++
+    kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b sa sb pmCut r post true ++
+    kidsBInner bonus cell m60 guard d maxNext sz ls pz ws a sa pre post (b :: mid) (Nat.lor pmCut sb)
 
-def kidsBOuter (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W) : List W → List W → ℕ → List St
+def kidsBOuter (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W) : List W → List W → ℕ → List St
   | [], _, _ => []
   | a :: rest, pre, preCut =>
     let sa := wsep d a
-    kidsBInner cell m60 guard d maxNext sz ls pz ws a sa pre rest [] preCut ++
-    kidsBOuter cell m60 guard d maxNext sz ls pz ws rest (a :: pre) (Nat.lor preCut sa)
+    kidsBInner bonus cell m60 guard d maxNext sz ls pz ws a sa pre rest [] preCut ++
+    kidsBOuter bonus cell m60 guard d maxNext sz ls pz ws rest (a :: pre) (Nat.lor preCut sa)
 
 def kidsUOne (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List W) (a : W) (preCut : ℕ) (r post : List W) : List St :=
   let tt := Nat.xor cell a.tt
@@ -1568,23 +1591,23 @@ def kidsU (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (ws : List 
     kidsUOne cell m60 guard d maxNext sz ls pz ws a preCut (pre.reverse ++ post) post ++
     kidsU cell m60 guard d maxNext sz ls pz ws post (a :: pre) (Nat.lor preCut (wsep d a))
 
-def kidsL (cell m60 guard : ℕ) (nk : ℕ) (st0 : St) : List St :=
+def kidsL (bonus : GateBonus) (cell m60 guard : ℕ) (nk : ℕ) (st0 : St) : List St :=
   let sz := lenW st0.ws
   let maxNext := Nat.succ nk
   if Nat.beq sz (Nat.succ maxNext) then
-    if Nat.beq (ncuts false st0.ws) m60 then kidsBOuter cell m60 guard false maxNext sz st0.ls st0.pz st0.ws st0.ws [] 0 else []
+    if Nat.beq (ncuts false st0.ws) m60 then kidsBOuter bonus cell m60 guard false maxNext sz st0.ls st0.pz st0.ws st0.ws [] 0 else []
   else
-    kidsBOuter cell m60 guard true maxNext sz st0.ls st0.pz st0.ws st0.ws [] 0 ++
+    kidsBOuter bonus cell m60 guard true maxNext sz st0.ls st0.pz st0.ws st0.ws [] 0 ++
     kidsU cell m60 guard true maxNext sz st0.ls st0.pz st0.ws st0.ws [] 0
 
 lemma if_bool_any {α : Type} (c : Bool) (l : List α) (f : α → Bool) :
     (if c = true then l else []).any f = (c && l.any f) := by
   cases c <;> simp
 
-theorem bOne_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
+theorem bOne_eq (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
     (ws : List W) (a b : W) (sa sb pmCut : ℕ) (pre mid post : List W) (isOr : Bool) :
-    bOne cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post isOr =
-      (kidsBOne cell m60 guard d maxNext sz ls pz ws a b sa sb pmCut (rOfW pre mid post) post isOr).any
+    bOne bonus cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post isOr =
+      (kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b sa sb pmCut (rOfW pre mid post) post isOr).any
         (fun s => next s.ls s.pz s.ws) := by
   unfold bOne kidsBOne rOfW
   simp only [st_eq, brec, revK_eq, orB_eq, callChk_eq]
@@ -1594,7 +1617,7 @@ theorem bOne_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next
   · cases porOk ls a.tt b.tt (Nat.land a.tt b.tt)
     · simp
     · simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true]
-      cases Nat.beq (Nat.land (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (Nat.lor a.a b.a) (Nat.land a.b b.b))) guard) guard
+      cases Nat.beq (Nat.land (Nat.sub (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (Nat.lor a.a b.a) (Nat.land a.b b.b))) (bonus (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (Nat.lor a.a b.a) (Nat.land a.b b.b))) (Nat.land a.tt b.tt) a (some b))) guard) guard
       · simp
       · simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true]
         cases isFreshW cell (Nat.land a.tt b.tt) ws
@@ -1604,7 +1627,7 @@ theorem bOne_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next
   · cases porOk ls a.tt b.tt (Nat.lor a.tt b.tt)
     · simp
     · simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true]
-      cases Nat.beq (Nat.land (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (Nat.land a.a b.a) (Nat.lor a.b b.b))) guard) guard
+      cases Nat.beq (Nat.land (Nat.sub (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (Nat.land a.a b.a) (Nat.lor a.b b.b))) (bonus (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (Nat.land a.a b.a) (Nat.lor a.b b.b))) (Nat.lor a.tt b.tt) a (some b))) guard) guard
       · simp
       · simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true]
         cases isFreshW cell (Nat.lor a.tt b.tt) ws
@@ -1612,42 +1635,42 @@ theorem bOne_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next
         · simp only [↓reduceIte, Bool.not_true, Bool.false_eq_true, List.any_append, Bool.or_assoc,
             if_bool_any, hd, Bool.and_assoc]
 
-theorem bInner_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
+theorem bInner_eq (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
     (ws : List W) (a : W) (sa : ℕ) (pre : List W) :
     ∀ rem mid pmCut,
-      bInner cell m60 guard d maxNext sz ls pz next ws a sa pre rem mid pmCut =
-        (kidsBInner cell m60 guard d maxNext sz ls pz ws a sa pre rem mid pmCut).any (fun s => next s.ls s.pz s.ws) := by
+      bInner bonus cell m60 guard d maxNext sz ls pz next ws a sa pre rem mid pmCut =
+        (kidsBInner bonus cell m60 guard d maxNext sz ls pz ws a sa pre rem mid pmCut).any (fun s => next s.ls s.pz s.ws) := by
   intro rem; induction rem with
   | nil => intro _ _; rfl
   | cons b post ih =>
     intro mid pmCut
     change st (wsep d b) (fun sb =>
       Bool.rec (motive := fun _ => Bool)
-        (Bool.rec (motive := fun _ => Bool) (bInner cell m60 guard d maxNext sz ls pz next ws a sa pre post (b :: mid) (Nat.lor pmCut sb)) true
-          (bOne cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post true))
+        (Bool.rec (motive := fun _ => Bool) (bInner bonus cell m60 guard d maxNext sz ls pz next ws a sa pre post (b :: mid) (Nat.lor pmCut sb)) true
+          (bOne bonus cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post true))
         true
-        (bOne cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post false)) = _
+        (bOne bonus cell m60 guard d maxNext sz ls pz next ws a b sa sb pmCut pre mid post false)) = _
     rw [st_eq, brec, brec, ih, bOne_eq, bOne_eq]
     simp only [kidsBInner, List.any_append]
-    cases (kidsBOne cell m60 guard d maxNext sz ls pz ws a b sa (wsep d b) pmCut (rOfW pre mid post) post false).any (fun s => next s.ls s.pz s.ws) <;>
-    cases (kidsBOne cell m60 guard d maxNext sz ls pz ws a b sa (wsep d b) pmCut (rOfW pre mid post) post true).any (fun s => next s.ls s.pz s.ws) <;> simp
+    cases (kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b sa (wsep d b) pmCut (rOfW pre mid post) post false).any (fun s => next s.ls s.pz s.ws) <;>
+    cases (kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b sa (wsep d b) pmCut (rOfW pre mid post) post true).any (fun s => next s.ls s.pz s.ws) <;> simp
 
-theorem bOuter_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
+theorem bOuter_eq (bonus : GateBonus) (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
     (ws : List W) :
     ∀ rem pre preCut,
-      bOuter cell m60 guard d maxNext sz ls pz next ws rem pre preCut =
-        (kidsBOuter cell m60 guard d maxNext sz ls pz ws rem pre preCut).any (fun s => next s.ls s.pz s.ws) := by
+      bOuter bonus cell m60 guard d maxNext sz ls pz next ws rem pre preCut =
+        (kidsBOuter bonus cell m60 guard d maxNext sz ls pz ws rem pre preCut).any (fun s => next s.ls s.pz s.ws) := by
   intro rem; induction rem with
   | nil => intro _ _; rfl
   | cons a rest ih =>
     intro pre preCut
     change st (wsep d a) (fun sa =>
       Bool.rec (motive := fun _ => Bool)
-        (bOuter cell m60 guard d maxNext sz ls pz next ws rest (a :: pre) (Nat.lor preCut sa)) true
-        (bInner cell m60 guard d maxNext sz ls pz next ws a sa pre rest [] preCut)) = _
+        (bOuter bonus cell m60 guard d maxNext sz ls pz next ws rest (a :: pre) (Nat.lor preCut sa)) true
+        (bInner bonus cell m60 guard d maxNext sz ls pz next ws a sa pre rest [] preCut)) = _
     rw [st_eq, brec, ih, bInner_eq]
     simp only [kidsBOuter, List.any_append]
-    cases (kidsBInner cell m60 guard d maxNext sz ls pz ws a (wsep d a) pre rest [] preCut).any (fun s => next s.ls s.pz s.ws) <;> simp
+    cases (kidsBInner bonus cell m60 guard d maxNext sz ls pz ws a (wsep d a) pre rest [] preCut).any (fun s => next s.ls s.pz s.ws) <;> simp
 
 theorem uOne_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next : ℕ → ℕ → List W → Bool)
     (ws : List W) (a : W) (preCut : ℕ) (pre post : List W) :
@@ -1684,9 +1707,9 @@ theorem uAux_eq (cell m60 guard : ℕ) (d : Bool) (maxNext sz ls pz : ℕ) (next
     simp only [kidsU, List.any_append]
     cases (kidsUOne cell m60 guard d maxNext sz ls pz ws a preCut (pre.reverse ++ post) post).any (fun s => next s.ls s.pz s.ws) <;> simp
 
-theorem stepF_eq (cell target m60 guard : ℕ) (nk : ℕ) (next : ℕ → ℕ → List W → Bool) (st0 : St) :
-    stepF cell target m60 guard nk next st0.ls st0.pz st0.ws =
-      (isGoalW target st0.ws || (kidsL cell m60 guard nk st0).any (fun s => next s.ls s.pz s.ws)) := by
+theorem stepF_eq (bonus : GateBonus) (cell target m60 guard : ℕ) (nk : ℕ) (next : ℕ → ℕ → List W → Bool) (st0 : St) :
+    stepF bonus cell target m60 guard nk next st0.ls st0.pz st0.ws =
+      (isGoalW target st0.ws || (kidsL bonus cell m60 guard nk st0).any (fun s => next s.ls s.pz s.ws)) := by
   unfold stepF kidsL
   simp only [st_eq, orB_eq, brec, bOuter_eq, uAux_eq]
   congr 1
@@ -1694,21 +1717,21 @@ theorem stepF_eq (cell target m60 guard : ℕ) (nk : ℕ) (next : ℕ → ℕ �
   · simp [List.any_append]
   · cases Nat.beq (ncuts false st0.ws) m60 <;> simp
 
-theorem expand_refute (cell target ngoal m60 guard k : ℕ) (L : List St)
+theorem expand_refute (bonus : GateBonus) (cell target ngoal m60 guard k : ℕ) (L : List St)
     (h1 : L.all (fun s => !isGoalW target s.ws) = true)
-    (h2 : (L.flatMap (kidsL cell m60 guard (k + 2))).all
-      (fun s => !noptF cell target ngoal m60 guard (k + 2) s.ls s.pz s.ws) = true) :
-    L.all (fun s => !noptF cell target ngoal m60 guard (k + 3) s.ls s.pz s.ws) = true := by
+    (h2 : (L.flatMap (kidsL bonus cell m60 guard (k + 2))).all
+      (fun s => !noptF bonus cell target ngoal m60 guard (k + 2) s.ls s.pz s.ws) = true) :
+    L.all (fun s => !noptF bonus cell target ngoal m60 guard (k + 3) s.ls s.pz s.ws) = true := by
   rw [List.all_eq_true]; intro s hs
-  change !stepF cell target m60 guard (k + 2) (noptF cell target ngoal m60 guard (k + 2)) s.ls s.pz s.ws = true
+  change !stepF bonus cell target m60 guard (k + 2) (noptF bonus cell target ngoal m60 guard (k + 2)) s.ls s.pz s.ws = true
   rw [stepF_eq]
   have hng : isGoalW target s.ws = false := by simpa using List.all_eq_true.mp h1 s hs
   rw [hng, Bool.false_or, Bool.not_eq_true']
-  cases h : (kidsL cell m60 guard (k + 2) s).any (fun c => noptF cell target ngoal m60 guard (k + 2) c.ls c.pz c.ws)
+  cases h : (kidsL bonus cell m60 guard (k + 2) s).any (fun c => noptF bonus cell target ngoal m60 guard (k + 2) c.ls c.pz c.ws)
   · rfl
   · exfalso
     obtain ⟨c, hc, hnc⟩ := List.any_eq_true.mp h
-    have hm : c ∈ L.flatMap (kidsL cell m60 guard (k + 2)) := List.mem_flatMap.mpr ⟨s, hs, hc⟩
+    have hm : c ∈ L.flatMap (kidsL bonus cell m60 guard (k + 2)) := List.mem_flatMap.mpr ⟨s, hs, hc⟩
     have := List.all_eq_true.mp h2 c hm
     simp [hnc] at this
 
@@ -1726,7 +1749,66 @@ end FastEval
 section Soundness
 
 def bitLane (x L : ℕ) (P : ℕ → Prop) : Prop :=
-  x < 64 ^ L ∧ ∀ l < L, laneVal x l ≤ 1 ∧ (laneVal x l = 1 → P l)
+  x < 32 ^ L ∧ ∀ l < L, laneVal x l ≤ 1 ∧ (laneVal x l = 1 → P l)
+
+def justifyBonus (initial : ℕ → Finset ℕ) (lanes : List (ℕ × ℕ)) (bonus : GateBonus) : Prop :=
+  ∀ balance z a b, bitLane (bonus balance z a b) lanes.length (fun l =>
+    let area := (lanes.getD l (0, 0)).1
+    laneVal a.c l = 0 ∧
+    (∀ w ∈ b.toList, laneVal w.c l = 0) ∧
+    ∀ av : Finset ℕ, initial area ⊆ av → inAvailM area av (a.tt &&& area) →
+      (∀ w ∈ b.toList, inAvailM area av (w.tt &&& area)) →
+      inAvailM area av (z &&& area))
+
+def noBonus : GateBonus := fun _ _ _ _ => 0
+
+lemma noBonus_good (initial : ℕ → Finset ℕ) (lanes : List (ℕ × ℕ)) :
+    justifyBonus initial lanes noBonus := by
+  intro balance z a b
+  refine ⟨Nat.pos_of_ne_zero (by positivity), fun l _ => ?_⟩
+  simp [noBonus, laneVal_eq]
+
+lemma bonus_binary {initial : ℕ → Finset ℕ} {lanes : List (ℕ × ℕ)} {bonus : GateBonus}
+    (hgood : justifyBonus initial lanes bonus) (balance z : ℕ) (a b : W) :
+    bitLane (bonus balance z a (some b)) lanes.length (fun l =>
+      let area := (lanes.getD l (0, 0)).1
+      laneVal a.c l = 0 ∧ laneVal b.c l = 0 ∧
+      ∀ av : Finset ℕ, initial area ⊆ av → inAvailM area av (a.tt &&& area) →
+        inAvailM area av (b.tt &&& area) → inAvailM area av (z &&& area)) := by
+  simpa using hgood balance z a (some b)
+
+lemma bonus_unary {initial : ℕ → Finset ℕ} {lanes : List (ℕ × ℕ)} {bonus : GateBonus}
+    (hgood : justifyBonus initial lanes bonus) (balance z : ℕ) (a : W) :
+    bitLane (bonus balance z a none) lanes.length (fun l =>
+      let area := (lanes.getD l (0, 0)).1
+      laneVal a.c l = 0 ∧
+      ∀ av : Finset ℕ, initial area ⊆ av → inAvailM area av (a.tt &&& area) → inAvailM area av (z &&& area)) := by
+  simpa using hgood balance z a none
+
+def laneAlias (area z : ℕ) (a : W) (b : Option W) : Bool :=
+  let out := Nat.land z area
+  Nat.beq out 0 || Nat.beq out area || Nat.beq out (Nat.land a.tt area) ||
+    (b.elim false fun w => Nat.beq out (Nat.land w.tt area))
+
+lemma laneAlias_good {area z : ℕ} {a : W} {b : Option W} {av : Finset ℕ}
+    (h : laneAlias area z a b = true)
+    (ha : inAvailM area av (a.tt &&& area))
+    (hb : ∀ w ∈ b.toList, inAvailM area av (w.tt &&& area)) :
+    inAvailM area av (z &&& area) := by
+  cases b with
+  | none =>
+    simp only [laneAlias, Option.elim, Bool.or_false, Bool.or_eq_true, Nat.beq_eq, land_eq] at h
+    rcases h with (h | h) | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · rwa [h]
+  | some b =>
+    simp only [laneAlias, Option.elim, Bool.or_eq_true, Nat.beq_eq, land_eq] at h
+    rcases h with ((h | h) | h) | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inl h)
+    · rwa [h]
+    · rw [h]; exact hb b (by simp)
 
 structure WWF (M : ℕ) (pairs : List (ℕ × ℕ)) (lanes : List (ℕ × ℕ)) (w : W) : Prop where
   sub : w.tt &&& M = w.tt
@@ -2641,15 +2723,15 @@ lemma sumLaneC_le_filter {M : ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (�
       simp only [hf, hc0, Nat.zero_add]; exact iht
 
 def LaneInv (avM_fn : ℕ → Finset ℕ) (lanes : List (ℕ × ℕ)) (k pz : ℕ) (ws : List W) : Prop :=
-  pz < 64 ^ lanes.length ∧
+  pz < 32 ^ lanes.length ∧
   ∀ l < lanes.length,
     let M_l := (lanes.getD l (0, 0)).1
     let lb_l := (lanes.getD l (0, 0)).2
-    laneVal pz l ≤ 62 ∧
+    laneVal pz l ≤ 30 ∧
     ∃ u : ℕ, ∃ av : Finset ℕ,
       reachAv (bopM M_l) (uopM M_l) u (avM_fn M_l) av ∧
       (∀ w ∈ ws, inAvailM M_l av (w.tt &&& M_l)) ∧
-      laneVal pz l + lb_l + sumLaneC ws l = 32 + u + k
+      laneVal pz l + lb_l + sumLaneC ws l = 16 + u + k
 
 lemma laneInv_guard {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ)}
     (hL_ok : ∀ p ∈ lanes, p.1 &&& M = p.1 ∧ target &&& p.1 ≠ 0 ∧ target &&& p.1 ≠ p.1 ∧
@@ -2675,13 +2757,13 @@ lemma laneInv_guard {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List
   have hfc := sumLaneC_le_filter hnd hwf hl
   omega
 
-lemma mem_kidsBInner_app {cell m60 guard : ℕ} {d : Bool} {maxNext sz ls pz : ℕ} {ws pre : List W} {a b : W} :
+lemma mem_kidsBInner_app {bonus : GateBonus} {cell m60 guard : ℕ} {d : Bool} {maxNext sz ls pz : ℕ} {ws pre : List W} {a b : W} :
     ∀ (l1 acc : List W) (accCut : ℕ) (post : List W) (c : St),
-      (c ∈ kidsBOne cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
+      (c ∈ kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
             (Nat.lor accCut (ncuts d l1)) (rOfW pre (l1.reverse ++ acc) post) post false ∨
-       c ∈ kidsBOne cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
+       c ∈ kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
             (Nat.lor accCut (ncuts d l1)) (rOfW pre (l1.reverse ++ acc) post) post true) →
-      c ∈ kidsBInner cell m60 guard d maxNext sz ls pz ws a (wsep d a) pre (l1 ++ (b :: post)) acc accCut := by
+      c ∈ kidsBInner bonus cell m60 guard d maxNext sz ls pz ws a (wsep d a) pre (l1 ++ (b :: post)) acc accCut := by
   intro l1; induction l1 with
   | nil =>
     intro acc accCut post c hc
@@ -2695,13 +2777,13 @@ lemma mem_kidsBInner_app {cell m60 guard : ℕ} {d : Bool} {maxNext sz ls pz : �
     apply ih (y :: acc) (Nat.lor accCut (wsep d y)) post c
     simpa [List.reverse_cons, List.append_assoc, ncuts_cons, lor_eq, Nat.or_assoc] using hc
 
-lemma mem_kidsBOuter_app {cell m60 guard : ℕ} {d : Bool} {maxNext sz ls pz : ℕ} {ws : List W} {a b : W} :
+lemma mem_kidsBOuter_app {bonus : GateBonus} {cell m60 guard : ℕ} {d : Bool} {maxNext sz ls pz : ℕ} {ws : List W} {a b : W} :
     ∀ (l0 acc : List W) (accCut : ℕ) (l1 post : List W) (c : St),
-      (c ∈ kidsBOne cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
+      (c ∈ kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
             (Nat.lor (Nat.lor accCut (ncuts d l0)) (ncuts d l1)) (rOfW (l0.reverse ++ acc) l1.reverse post) post false ∨
-       c ∈ kidsBOne cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
+       c ∈ kidsBOne bonus cell m60 guard d maxNext sz ls pz ws a b (wsep d a) (wsep d b)
             (Nat.lor (Nat.lor accCut (ncuts d l0)) (ncuts d l1)) (rOfW (l0.reverse ++ acc) l1.reverse post) post true) →
-      c ∈ kidsBOuter cell m60 guard d maxNext sz ls pz ws (l0 ++ (a :: (l1 ++ (b :: post)))) acc accCut := by
+      c ∈ kidsBOuter bonus cell m60 guard d maxNext sz ls pz ws (l0 ++ (a :: (l1 ++ (b :: post)))) acc accCut := by
   intro l0; induction l0 with
   | nil =>
     intro acc accCut l1 post c hc
@@ -2739,9 +2821,15 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
     (hz_bop : nw.tt ∈ bopM M a.tt b.tt)
     (hperm : ws.Perm (a :: b :: r))
     (hinv : LaneInv avM_fn lanes (k + 1) pz ws)
-    (hge32 : ∀ l < lanes.length, 32 ≤ laneVal pz l)
+    (hge32 : ∀ l < lanes.length, 16 ≤ laneVal pz l)
+    (extra : ℕ)
+    (hbonus : bitLane extra lanes.length (fun l =>
+      let area := (lanes.getD l (0, 0)).1
+      laneVal a.c l = 0 ∧ laneVal b.c l = 0 ∧
+      ∀ av : Finset ℕ, avM_fn area ⊆ av → inAvailM area av (a.tt &&& area) →
+        inAvailM area av (b.tt &&& area) → inAvailM area av (nw.tt &&& area)))
     (keepA keepB : Bool) :
-    let pz0 := (pz + (a.c &&& b.c)) - nw.c
+    let pz0 := ((pz + (a.c &&& b.c)) - nw.c) - extra
     let pz' := match keepA, keepB with
       | false, false => pz0
       | true, false => pz0 - a.c
@@ -2753,12 +2841,12 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
       | false, true => nw :: b :: r
       | true, true => nw :: a :: b :: r
     LaneInv avM_fn lanes k pz' cws ∧
-    (pz0 < 64 ^ lanes.length ∧ ∀ l < lanes.length, laneVal pz0 l ≤ 62 ∧
-      laneVal pz0 l + laneVal nw.c l = laneVal pz l + laneVal (a.c &&& b.c) l) := by
+    (pz0 < 32 ^ lanes.length ∧ ∀ l < lanes.length, laneVal pz0 l ≤ 30 ∧
+      laneVal pz0 l + laneVal nw.c l + laneVal extra l = laneVal pz l + laneVal (a.c &&& b.c) l) := by
   have hac_bl := WWF_c_bitLane hwf_a
   have hbc_bl := WWF_c_bitLane hwf_b
-  have habc_lt : a.c &&& b.c < 64 ^ lanes.length := lt_64_pow_land_left hac_bl.1
-  have hzc_lt : nw.c < 64 ^ lanes.length := by
+  have habc_lt : a.c &&& b.c < 32 ^ lanes.length := lt_64_pow_land_left hac_bl.1
+  have hzc_lt : nw.c < 32 ^ lanes.length := by
     rw [hnw_c]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
     · exact lt_64_pow_lor (lt_64_pow_lor hwf_a.ha.1 hwf_b.ha.1) (lt_64_pow_land_left hwf_a.hb.1)
     · exact lt_64_pow_lor (lt_64_pow_land_left hwf_a.ha.1) (lt_64_pow_lor hwf_a.hb.1 hwf_b.hb.1)
@@ -2775,17 +2863,25 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
     exact (bit01_and h1 h2).1
   have hadd := laneVal_add_packed lanes.length pz (a.c &&& b.c) hinv.1 habc_lt (fun l hl => by
     have := (hinv.2 l hl).1; have := habc_le1 l hl; omega)
-  have hsub0 := laneVal_sub_packed lanes.length (pz + (a.c &&& b.c)) nw.c hadd.1 hzc_lt (fun l hl => by
+  have hsub1 := laneVal_sub_packed lanes.length (pz + (a.c &&& b.c)) nw.c hadd.1 hzc_lt (fun l hl => by
     rw [hadd.2 l hl]; have := hge32 l hl; have := hzc_le1 l hl; omega)
+  have hsub0 := laneVal_sub_packed lanes.length ((pz + (a.c &&& b.c)) - nw.c) extra hsub1.1 hbonus.1
+    (fun l hl => by
+      rw [hsub1.2 l hl, hadd.2 l hl]
+      have := hge32 l hl
+      have := hzc_le1 l hl
+      have := (hbonus.2 l hl).1
+      omega)
   have hcl := flat_binary_closed hwf_a hwf_b isOr
-  have hpz0_props : ∀ l < lanes.length, laneVal ((pz + (a.c &&& b.c)) - nw.c) l ≤ 62 ∧
-      31 ≤ laneVal ((pz + (a.c &&& b.c)) - nw.c) l ∧
-      laneVal ((pz + (a.c &&& b.c)) - nw.c) l + laneVal nw.c l = laneVal pz l + laneVal (a.c &&& b.c) l := by
+  have hpz0_props : ∀ l < lanes.length, laneVal (((pz + (a.c &&& b.c)) - nw.c) - extra) l ≤ 30 ∧
+      14 ≤ laneVal (((pz + (a.c &&& b.c)) - nw.c) - extra) l ∧
+      laneVal (((pz + (a.c &&& b.c)) - nw.c) - extra) l + laneVal nw.c l + laneVal extra l = laneVal pz l + laneVal (a.c &&& b.c) l := by
     intro l hl
-    rw [hsub0.2 l hl, hadd.2 l hl]
+    rw [hsub0.2 l hl, hsub1.2 l hl, hadd.2 l hl]
     have h62 := (hinv.2 l hl).1
     have h32 := hge32 l hl
     have hcz := hzc_le1 l hl
+    have hg := (hbonus.2 l hl).1
     have hle_cz : laneVal (a.c &&& b.c) l ≤ laneVal nw.c l := by rw [hnw_c]; exact hcl l hl
     omega
   have hstep_lane : ∀ l (hl : l < lanes.length),
@@ -2794,7 +2890,7 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
       ∃ u' : ℕ, ∃ av' : Finset ℕ,
         reachAv (bopM M_l) (uopM M_l) u' (avM_fn M_l) av' ∧
         (∀ w ∈ (nw :: a :: b :: r), inAvailM M_l av' (w.tt &&& M_l)) ∧
-        laneVal ((pz + (a.c &&& b.c)) - nw.c) l + lb_l + sumLaneC (nw :: r) l = 32 + u' + k := by
+        laneVal (((pz + (a.c &&& b.c)) - nw.c) - extra) l + lb_l + sumLaneC (nw :: r) l = 16 + u' + k := by
     intro l hl
     obtain ⟨_, u, av, hr_av, hav_ws, heq⟩ := hinv.2 l hl
     have ha_in : a ∈ ws := hperm.mem_iff.mpr (by simp)
@@ -2806,68 +2902,90 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
       simp only [sumLaneC, List.map_cons, List.sum_cons]
     have ⟨_, _, hpz0_eq⟩ := hpz0_props l hl
     have hca1 := (hac_bl.2 l hl).1; have hcb1 := (hbc_bl.2 l hl).1
-    by_cases hboth0 : laneVal a.c l = 0 ∧ laneVal b.c l = 0
-    · rcases restrict_step_bop av (hav_ws a ha_in) (hav_ws b hb_in) hz_bop with hz_in | ⟨a', ha', b', hb', hab', hz'⟩
-      · refine ⟨u + 1, av, reachAv_snoc_noop hr_av, ?_, ?_⟩
+    by_cases hactive : laneVal extra l = 1
+    · have ⟨ha0, hb0, hknown⟩ := (hbonus.2 l hl).2 hactive
+      let base := avM_fn (lanes.getD l (0, 0)).1
+      let augmented := base ∪ av
+      have upgrade (w : W) (hw : w ∈ ws) :
+          inAvailM (lanes.getD l (0, 0)).1 augmented (w.tt &&& (lanes.getD l (0, 0)).1) := by
+        rcases hav_ws w hw with hz | hz | hm
+        · exact Or.inl hz
+        · exact Or.inr (Or.inl hz)
+        · exact Or.inr (Or.inr (Finset.mem_union_right _ hm))
+      have hz_in := hknown augmented (Finset.subset_union_left) (upgrade a ha_in) (upgrade b hb_in)
+      refine ⟨u, augmented, reachAv_union_initial hr_av, ?_, ?_⟩
+      · intro w hw
+        simp only [List.mem_cons] at hw
+        rcases hw with rfl | hwa | hwb | hrw
+        · exact hz_in
+        · rw [hwa]; exact upgrade a ha_in
+        · rw [hwb]; exact upgrade b hb_in
+        · exact upgrade w (hr_in w hrw)
+      · have hab0 : laneVal (a.c &&& b.c) l = 0 := by rw [laneVal_land, ha0, hb0]; rfl
+        omega
+    · have hextra0 : laneVal extra l = 0 := by have := (hbonus.2 l hl).1; omega
+      by_cases hboth0 : laneVal a.c l = 0 ∧ laneVal b.c l = 0
+      · rcases restrict_step_bop av (hav_ws a ha_in) (hav_ws b hb_in) hz_bop with hz_in | ⟨a', ha', b', hb', hab', hz'⟩
+        · refine ⟨u + 1, av, reachAv_snoc_noop hr_av, ?_, ?_⟩
+          · intro w hw; simp only [List.mem_cons] at hw
+            rcases hw with rfl | hwa | hwb | hrw
+            · exact hz_in
+            · rw [hwa]; exact hav_ws a ha_in
+            · rw [hwb]; exact hav_ws b hb_in
+            · exact hav_ws w (hr_in w hrw)
+          · have hab0 : laneVal (a.c &&& b.c) l = 0 := by rw [laneVal_land, hboth0.1, hboth0.2]; rfl
+            omega
+        · refine ⟨u + 1, insert (nw.tt &&& (lanes.getD l (0, 0)).1) av, reachAv_snoc_bop hr_av ha' hb' hab' hz', ?_, ?_⟩
+          · intro w hw; simp only [List.mem_cons] at hw
+            rcases hw with rfl | hwa | hwb | hrw
+            · exact Or.inr (Or.inr (Finset.mem_insert_self _ _))
+            · rw [hwa]; rcases hav_ws a ha_in with h0 | h1 | hm
+              · exact Or.inl h0
+              · exact Or.inr (Or.inl h1)
+              · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hm))
+            · rw [hwb]; rcases hav_ws b hb_in with h0 | h1 | hm
+              · exact Or.inl h0
+              · exact Or.inr (Or.inl h1)
+              · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hm))
+            · rcases hav_ws w (hr_in w hrw) with h0 | h1 | hm
+              · exact Or.inl h0
+              · exact Or.inr (Or.inl h1)
+              · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hm))
+          · have hab0 : laneVal (a.c &&& b.c) l = 0 := by rw [laneVal_land, hboth0.1, hboth0.2]; rfl
+            omega
+      · have hone : laneVal a.c l = 1 ∨ laneVal b.c l = 1 := by omega
+        have hz_in : inAvailM (lanes.getD l (0, 0)).1 av (nw.tt &&& (lanes.getD l (0, 0)).1) := by
+          rcases hone with hca | hcb
+          · rcases (isFlatOn_iff _ _).mp ((hac_bl.2 l hl).2 hca) with h0 | h1
+            · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
+              · rw [restrict_and, h0]; left; simp
+              · rw [restrict_or, h0, Nat.zero_or]; exact hav_ws b hb_in
+            · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
+              · rw [restrict_and, h1, Nat.and_comm, Nat.and_assoc, Nat.and_self]; exact hav_ws b hb_in
+              · rw [restrict_or, h1, Nat.or_comm, lor_M_of_sub (by rw [Nat.and_assoc, Nat.and_self])]; right; left; rfl
+          · rcases (isFlatOn_iff _ _).mp ((hbc_bl.2 l hl).2 hcb) with h0 | h1
+            · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
+              · rw [restrict_and, h0]; left; simp
+              · rw [restrict_or, h0, Nat.or_zero]; exact hav_ws a ha_in
+            · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
+              · rw [restrict_and, h1, Nat.and_assoc, Nat.and_self]; exact hav_ws a ha_in
+              · rw [restrict_or, h1, lor_M_of_sub (by rw [Nat.and_assoc, Nat.and_self])]; right; left; rfl
+        refine ⟨u, av, hr_av, ?_, ?_⟩
         · intro w hw; simp only [List.mem_cons] at hw
           rcases hw with rfl | hwa | hwb | hrw
           · exact hz_in
           · rw [hwa]; exact hav_ws a ha_in
           · rw [hwb]; exact hav_ws b hb_in
           · exact hav_ws w (hr_in w hrw)
-        · have hab0 : laneVal (a.c &&& b.c) l = 0 := by rw [laneVal_land, hboth0.1, hboth0.2]; rfl
+        · have hrel := (bit01_and_add hca1 hcb1).2 hone
+          rw [laneVal_land] at hpz0_eq
           omega
-      · refine ⟨u + 1, insert (nw.tt &&& (lanes.getD l (0, 0)).1) av, reachAv_snoc_bop hr_av ha' hb' hab' hz', ?_, ?_⟩
-        · intro w hw; simp only [List.mem_cons] at hw
-          rcases hw with rfl | hwa | hwb | hrw
-          · exact Or.inr (Or.inr (Finset.mem_insert_self _ _))
-          · rw [hwa]; rcases hav_ws a ha_in with h0 | h1 | hm
-            · exact Or.inl h0
-            · exact Or.inr (Or.inl h1)
-            · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hm))
-          · rw [hwb]; rcases hav_ws b hb_in with h0 | h1 | hm
-            · exact Or.inl h0
-            · exact Or.inr (Or.inl h1)
-            · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hm))
-          · rcases hav_ws w (hr_in w hrw) with h0 | h1 | hm
-            · exact Or.inl h0
-            · exact Or.inr (Or.inl h1)
-            · exact Or.inr (Or.inr (Finset.mem_insert_of_mem hm))
-        · have hab0 : laneVal (a.c &&& b.c) l = 0 := by rw [laneVal_land, hboth0.1, hboth0.2]; rfl
-          omega
-    · have hone : laneVal a.c l = 1 ∨ laneVal b.c l = 1 := by omega
-      have hz_in : inAvailM (lanes.getD l (0, 0)).1 av (nw.tt &&& (lanes.getD l (0, 0)).1) := by
-        rcases hone with hca | hcb
-        · rcases (isFlatOn_iff _ _).mp ((hac_bl.2 l hl).2 hca) with h0 | h1
-          · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
-            · rw [restrict_and, h0]; left; simp
-            · rw [restrict_or, h0, Nat.zero_or]; exact hav_ws b hb_in
-          · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
-            · rw [restrict_and, h1, Nat.and_comm, Nat.and_assoc, Nat.and_self]; exact hav_ws b hb_in
-            · rw [restrict_or, h1, Nat.or_comm, lor_M_of_sub (by rw [Nat.and_assoc, Nat.and_self])]; right; left; rfl
-        · rcases (isFlatOn_iff _ _).mp ((hbc_bl.2 l hl).2 hcb) with h0 | h1
-          · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
-            · rw [restrict_and, h0]; left; simp
-            · rw [restrict_or, h0, Nat.or_zero]; exact hav_ws a ha_in
-          · rw [hnw_tt]; cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true]
-            · rw [restrict_and, h1, Nat.and_assoc, Nat.and_self]; exact hav_ws a ha_in
-            · rw [restrict_or, h1, lor_M_of_sub (by rw [Nat.and_assoc, Nat.and_self])]; right; left; rfl
-      refine ⟨u, av, hr_av, ?_, ?_⟩
-      · intro w hw; simp only [List.mem_cons] at hw
-        rcases hw with rfl | hwa | hwb | hrw
-        · exact hz_in
-        · rw [hwa]; exact hav_ws a ha_in
-        · rw [hwb]; exact hav_ws b hb_in
-        · exact hav_ws w (hr_in w hrw)
-      · have hrel := (bit01_and_add hca1 hcb1).2 hone
-        rw [laneVal_land] at hpz0_eq
-        omega
   refine ⟨?_, hsub0.1, fun l hl => ⟨(hpz0_props l hl).1, (hpz0_props l hl).2.2⟩⟩
   cases keepA <;> cases keepB
   · refine ⟨hsub0.1, fun l hl => ?_⟩
     obtain ⟨u', av', hr', hav', heq'⟩ := hstep_lane l hl
     exact ⟨(hpz0_props l hl).1, u', av', hr', fun w hw => hav' w (by simp only [List.mem_cons] at hw ⊢; tauto), heq'⟩
-  · have hsb := laneVal_sub_packed lanes.length ((pz + (a.c &&& b.c)) - nw.c) b.c hsub0.1 hbc_bl.1
+  · have hsb := laneVal_sub_packed lanes.length (((pz + (a.c &&& b.c)) - nw.c) - extra) b.c hsub0.1 hbc_bl.1
       (fun l hl => by have := (hpz0_props l hl).2.1; have := (hbc_bl.2 l hl).1; omega)
     refine ⟨hsb.1, fun l hl => ?_⟩
     obtain ⟨u', av', hr', hav', heq'⟩ := hstep_lane l hl
@@ -2877,7 +2995,7 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
     have hsc : sumLaneC (nw :: b :: r) l = laneVal b.c l + sumLaneC (nw :: r) l := by
       simp only [sumLaneC, List.map_cons, List.sum_cons]; omega
     dsimp only at heq' ⊢; rw [hsc]; omega
-  · have hsa := laneVal_sub_packed lanes.length ((pz + (a.c &&& b.c)) - nw.c) a.c hsub0.1 hac_bl.1
+  · have hsa := laneVal_sub_packed lanes.length (((pz + (a.c &&& b.c)) - nw.c) - extra) a.c hsub0.1 hac_bl.1
       (fun l hl => by have := (hpz0_props l hl).2.1; have := (hac_bl.2 l hl).1; omega)
     refine ⟨hsa.1, fun l hl => ?_⟩
     obtain ⟨u', av', hr', hav', heq'⟩ := hstep_lane l hl
@@ -2887,9 +3005,9 @@ lemma laneInv_binary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List 
     have hsc : sumLaneC (nw :: a :: r) l = laneVal a.c l + sumLaneC (nw :: r) l := by
       simp only [sumLaneC, List.map_cons, List.sum_cons]; omega
     dsimp only at heq' ⊢; rw [hsc]; omega
-  · have hsa := laneVal_sub_packed lanes.length ((pz + (a.c &&& b.c)) - nw.c) a.c hsub0.1 hac_bl.1
+  · have hsa := laneVal_sub_packed lanes.length (((pz + (a.c &&& b.c)) - nw.c) - extra) a.c hsub0.1 hac_bl.1
       (fun l hl => by have := (hpz0_props l hl).2.1; have := (hac_bl.2 l hl).1; omega)
-    have hsab := laneVal_sub_packed lanes.length (((pz + (a.c &&& b.c)) - nw.c) - a.c) b.c hsa.1 hbc_bl.1
+    have hsab := laneVal_sub_packed lanes.length ((((pz + (a.c &&& b.c)) - nw.c) - extra) - a.c) b.c hsa.1 hbc_bl.1
       (fun l hl => by rw [hsa.2 l hl]; have := (hpz0_props l hl).2.1; have := (hac_bl.2 l hl).1; have := (hbc_bl.2 l hl).1; omega)
     refine ⟨hsab.1, fun l hl => ?_⟩
     obtain ⟨u', av', hr', hav', heq'⟩ := hstep_lane l hl
@@ -2909,13 +3027,13 @@ lemma laneInv_unary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (
     (hz_uop : nw.tt ∈ uopM M a.tt)
     (hperm : ws.Perm (a :: r))
     (hinv : LaneInv avM_fn lanes (k + 1) pz ws)
-    (hge32 : ∀ l < lanes.length, 32 ≤ laneVal pz l)
+    (hge32 : ∀ l < lanes.length, 16 ≤ laneVal pz l)
     (keepA : Bool) :
     let pz0 := pz - a.c
     let pz' := if keepA then pz0 - a.c else pz0
     let cws := if keepA then nw :: a :: r else nw :: r
     LaneInv avM_fn lanes k pz' cws ∧
-    (pz0 < 64 ^ lanes.length ∧ ∀ l < lanes.length, laneVal pz0 l ≤ 62 ∧ laneVal pz0 l = laneVal pz l - laneVal a.c l) := by
+    (pz0 < 32 ^ lanes.length ∧ ∀ l < lanes.length, laneVal pz0 l ≤ 30 ∧ laneVal pz0 l = laneVal pz l - laneVal a.c l) := by
   have hac_bl := WWF_c_bitLane hwf_a
   have hsub0 := laneVal_sub_packed lanes.length pz a.c hinv.1 hac_bl.1 (fun l hl => by
     have := hge32 l hl; have := (hac_bl.2 l hl).1; omega)
@@ -2925,7 +3043,7 @@ lemma laneInv_unary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (
       ∃ u' : ℕ, ∃ av' : Finset ℕ,
         reachAv (bopM M_l) (uopM M_l) u' (avM_fn M_l) av' ∧
         (∀ w ∈ (nw :: a :: r), inAvailM M_l av' (w.tt &&& M_l)) ∧
-        laneVal (pz - a.c) l + lb_l + sumLaneC (nw :: r) l = 32 + u' + k := by
+        laneVal (pz - a.c) l + lb_l + sumLaneC (nw :: r) l = 16 + u' + k := by
     intro l hl
     have hmem : lanes.getD l (0, 0) ∈ lanes := by
       rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hl]; exact List.getElem_mem hl
@@ -2988,7 +3106,8 @@ lemma laneInv_unary_step {M : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (
     rw [hsub0.2 l hl] at heq'
     omega
 
-lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ)}
+lemma step_kidsL {bonus : GateBonus} {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ)}
+    (hgood : justifyBonus avM_fn lanes bonus)
     (hp : ∀ pq ∈ pairs, M.testBit pq.1 = true ∧ target.testBit pq.1 = true ∧
                         M.testBit pq.2 = true ∧ target.testBit pq.2 = false)
     (hL_ok : ∀ p ∈ lanes, p.1 &&& M = p.1 ∧ target &&& p.1 ≠ 0 ∧ target &&& p.1 ≠ p.1 ∧
@@ -2998,7 +3117,7 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
     (hinv : LaneInv avM_fn lanes (k + 3) pz ws)
     (hpor : livePor (bopM M) (uopM M) target ls zs (ws.map W.tt).toFinset)
     (hle : zs.length ≤ k + 3) (hng : ws.map W.tt ≠ [target]) :
-    ∃ c ∈ kidsL M (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2) ⟨ls, pz, ws⟩,
+    ∃ c ∈ kidsL bonus M (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2) ⟨ls, pz, ws⟩,
       ∃ zs', zs'.length ≤ k + 2 ∧
         (c.ws.map W.tt).Nodup ∧ (∀ w ∈ c.ws, WWF M pairs lanes w) ∧
         LaneInv avM_fn lanes (k + 2) c.pz c.ws ∧
@@ -3015,7 +3134,7 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
     have hle' : zs'.length ≤ k + 2 := by simp only [List.length_cons] at hle; omega
     have htr_card := liveTrace_card htl_tr
     rw [Finset.card_insert_of_notMem hzr] at htr_card
-    have hge32 : ∀ l < lanes.length, 32 ≤ laneVal pz l :=
+    have hge32 : ∀ l < lanes.length, 16 ≤ laneVal pz l :=
       (laneVal_guard_iff lanes.length pz hinv.1).mp (laneInv_guard hL_ok hnd hwf hinv htr hle)
     let m60 := 2 ^ pairs.length - 1
     let gd := packedGuard lanes.length
@@ -3046,7 +3165,7 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
           (ls = 0 ∨ ls = a.tt ∨ ls = b.tt ∨ ls < z) →
           (∀ cws : List W, (cws.map W.tt).Nodup → (∀ w ∈ cws, WWF M pairs lanes w) →
             (cws.map W.tt).toFinset = insert z rest → ncuts d cws = m60) →
-          ∃ c ∈ kidsBOuter M m60 gd d (k + 3) ws.length ls pz ws ws [] 0,
+          ∃ c ∈ kidsBOuter bonus M m60 gd d (k + 3) ws.length ls pz ws ws [] 0,
             ∃ zs', zs'.length ≤ k + 2 ∧
               (c.ws.map W.tt).Nodup ∧ (∀ w ∈ c.ws, WWF M pairs lanes w) ∧
               LaneInv avM_fn lanes (k + 2) c.pz c.ws ∧
@@ -3112,8 +3231,10 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
             · exact hr
         let keepA : Bool := decide (a.tt ∈ rest)
         let keepB : Bool := decide (b.tt ∈ rest)
-        let pz0 := (pz + (a.c &&& b.c)) - nw.c
-        have hli := laneInv_binary_step (nw := nw) isOr hwf_a hwf_b hz_eq rfl hz' hperm hinv hge32 keepA keepB
+        let balance := (pz + (a.c &&& b.c)) - nw.c
+        let extra := bonus balance z a (some b)
+        let pz0 := balance - extra
+        have hli := laneInv_binary_step (nw := nw) isOr hwf_a hwf_b hz_eq rfl hz' hperm hinv hge32 extra (bonus_binary hgood balance z a b) keepA keepB
         have hstep_inv := hli.1
         have hpz0_lt := hli.2.1
         have h_cws_def : ∃ cws cpz,
@@ -3194,11 +3315,12 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
           have hsub_le : laneVal cpz l ≤ laneVal pz0 l := by
             rw [hcpz_eq]
             have hac_bl := WWF_c_bitLane hwf_a; have hbc_bl := WWF_c_bitLane hwf_b
-            have h31 : ∀ j < lanes.length, 31 ≤ laneVal pz0 j := by
+            have h31 : ∀ j < lanes.length, 14 ≤ laneVal pz0 j := by
               intro j hj
-              have hq : laneVal pz0 j + laneVal nw.c j = laneVal pz j + laneVal (a.c &&& b.c) j := (hli.2.2 j hj).2
+              have hq : laneVal pz0 j + laneVal nw.c j + laneVal extra j = laneVal pz j + laneVal (a.c &&& b.c) j := (hli.2.2 j hj).2
               have := hge32 j hj
               have := (WWF_c_bitLane hwf_nw).2 j hj |>.1
+              have hb : laneVal extra j ≤ 1 := (bonus_binary hgood balance z a b).2 j hj |>.1
               omega
             cases keepA <;> cases keepB
             · exact le_refl _
@@ -3215,13 +3337,11 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
         have hcut : ncuts d cws = m60 := hcut_c cws hnc hwfc hfc
         have hbase_cut : Nat.lor (Nat.lor (Nat.lor 0 (ncuts d l0)) (ncuts d l1)) (ncuts d post) = ncuts d r := by
           simp [r, ncuts_append, Nat.or_assoc]
-        have hbin : ⟨z, cpz, cws⟩ ∈ kidsBOne M m60 gd d (k + 3) ws.length ls pz ws a b (wsep d a) (wsep d b)
+        have hbin : ⟨z, cpz, cws⟩ ∈ kidsBOne bonus M m60 gd d (k + 3) ws.length ls pz ws a b (wsep d a) (wsep d b)
             (Nat.lor (Nat.lor 0 (ncuts d l0)) (ncuts d l1)) r post isOr := by
           unfold kidsBOne
           have hpor' : porOk ls a.tt b.tt (if isOr then Nat.lor a.tt b.tt else Nat.land a.tt b.tt) = true := by
             cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true] at hz_eq ⊢ <;> simpa [land_eq, lor_eq, ← hz_eq] using hpor_b
-          have hpz0' : Nat.beq (Nat.land (Nat.sub (Nat.add pz (Nat.land a.c b.c)) ((if isOr then Nat.land a.a b.a else Nat.lor a.a b.a) ||| (if isOr then Nat.lor a.b b.b else Nat.land a.b b.b))) gd) gd = true := by
-            simpa [Nat.beq_eq, land_eq, lor_eq, pz0, nw, zc, za, zb] using hpz0_gd
           have hfr' : isFreshW M (if isOr then Nat.lor a.tt b.tt else Nat.land a.tt b.tt) ws = true := by
             cases isOr <;> simp only [↓reduceIte, Bool.false_eq_true] at hz_eq ⊢ <;> simpa [land_eq, lor_eq, ← hz_eq] using hfr
           simp only [hpor', Bool.not_true, Bool.false_eq_true, ↓reduceIte, hfr']
@@ -3240,8 +3360,8 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
             cases isOr <;> simp [nw, hz_eq, zlo, zhi, zs1, zs0, za, zb, zc]
           have hz_if : (if isOr then Nat.lor a.tt b.tt else Nat.land a.tt b.tt) = z := by
             cases isOr <;> simp [hz_eq]
-          have hpz0_if : Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (if isOr then Nat.land a.a b.a else Nat.lor a.a b.a) (if isOr then Nat.lor a.b b.b else Nat.land a.b b.b)) = pz0 := by
-            cases isOr <;> rfl
+          have hpz0_if : Nat.sub (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (if isOr then Nat.land a.a b.a else Nat.lor a.a b.a) (if isOr then Nat.lor a.b b.b else Nat.land a.b b.b))) (bonus (Nat.sub (Nat.add pz (Nat.land a.c b.c)) (Nat.lor (if isOr then Nat.land a.a b.a else Nat.lor a.a b.a) (if isOr then Nat.lor a.b b.b else Nat.land a.b b.b))) (if isOr then Nat.lor a.tt b.tt else Nat.land a.tt b.tt) a (some b)) = pz0 := by
+            rw [hz_if]; cases isOr <;> rfl
           simp only [hpz0_if, hcond_pz0, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
           have hbase_if : Nat.lor (Nat.lor (Nat.lor (Nat.lor 0 (ncuts d l0)) (ncuts d l1)) (ncuts d post))
               (if d then Nat.xor (if isOr then Nat.lor a.lo b.lo else Nat.land a.lo b.lo) (if isOr then Nat.lor a.hi b.hi else Nat.land a.hi b.hi)
@@ -3290,8 +3410,8 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
             exact hmem_chk (d && Nat.beq (Nat.succ ws.length) (k + 3)) (d && Nat.beq (Nat.succ (Nat.succ ws.length)) (k + 3)) z ((pz0 - a.c) - b.c) (nw :: a :: b :: r) hnc hwfc hfc
               (fun h => by have heq := Nat.beq_eq.mp (Bool.and_eq_true_iff.mp h).2; simp; omega)
               (fun h => by have heq := Nat.beq_eq.mp (Bool.and_eq_true_iff.mp h).2; simp; omega)
-        have hmem_out : ⟨z, cpz, cws⟩ ∈ kidsBOuter M m60 gd d (k + 3) ws.length ls pz ws ws [] 0 := by
-          have htmp : ⟨z, cpz, cws⟩ ∈ kidsBOuter M m60 gd d (k + 3) ws.length ls pz ws (l0 ++ (a :: (l1 ++ (b :: post)))) [] 0 := by
+        have hmem_out : ⟨z, cpz, cws⟩ ∈ kidsBOuter bonus M m60 gd d (k + 3) ws.length ls pz ws ws [] 0 := by
+          have htmp : ⟨z, cpz, cws⟩ ∈ kidsBOuter bonus M m60 gd d (k + 3) ws.length ls pz ws (l0 ++ (a :: (l1 ++ (b :: post)))) [] 0 := by
             apply mem_kidsBOuter_app l0 [] 0 l1 post ⟨z, cpz, cws⟩
             have hrEq : rOfW (l0.reverse ++ []) l1.reverse post = r := by simp [rOfW, r]
             rw [hrEq]
@@ -3469,7 +3589,8 @@ lemma step_kidsL {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (�
       simp only [hne_cap, Bool.false_eq_true, ↓reduceIte]
       exact ⟨⟨z, cpz, cws⟩, List.mem_append_right _ hmem_un, zs', hle', hnd_c, hwfc, hstep_inv, hfc ▸ htl_por⟩
 
-theorem noptF_complete {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ)}
+theorem noptF_complete {bonus : GateBonus} {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ)}
+    (hgood : justifyBonus avM_fn lanes bonus)
     (ht0 : target ≠ 0) (ht1 : target ≠ M)
     (hp : ∀ pq ∈ pairs, M.testBit pq.1 = true ∧ target.testBit pq.1 = true ∧
                         M.testBit pq.2 = true ∧ target.testBit pq.2 = false)
@@ -3480,7 +3601,7 @@ theorem noptF_complete {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : L
       LaneInv avM_fn lanes k pz ws →
       livePor (bopM M) (uopM M) target ls zs (ws.map W.tt).toFinset →
       zs.length ≤ k →
-      noptF M target (M ^^^ target) (2 ^ pairs.length - 1) (packedGuard lanes.length) k ls pz ws = true := by
+      noptF bonus M target (M ^^^ target) (2 ^ pairs.length - 1) (packedGuard lanes.length) k ls pz ws = true := by
   intro k; induction k with
   | zero =>
     intro ls pz zs ws hnd _ _ hpor hle
@@ -3500,24 +3621,24 @@ theorem noptF_complete {M target : ℕ} {avM_fn : ℕ → Finset ℕ} {pairs : L
         exact reach2W_complete hnd (fun w hw => (hwf w hw).sub) ht0 ht1 (livePor_to_trace hpor) hle
       | succ k =>
         intro ls pz zs ws hnd hwf hinv hpor hle
-        change stepF M target (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)
-          (noptF M target (M ^^^ target) (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)) ls pz ws = true
-        have hst := stepF_eq M target (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)
-          (noptF M target (M ^^^ target) (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)) ⟨ls, pz, ws⟩
+        change stepF bonus M target (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)
+          (noptF bonus M target (M ^^^ target) (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)) ls pz ws = true
+        have hst := stepF_eq bonus M target (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)
+          (noptF bonus M target (M ^^^ target) (2 ^ pairs.length - 1) (packedGuard lanes.length) (k + 2)) ⟨ls, pz, ws⟩
         rw [hst, Bool.or_eq_true]
         by_cases hg : ws.map W.tt = [target]
         · left; simp [isGoalW_eq, hg]
         · right; rw [List.any_eq_true]
-          obtain ⟨c, hc, zs', hle', hnc, hwfc, hinvc, hporc⟩ := step_kidsL hp hL_ok hnd hwf hinv hpor hle hg
+          obtain ⟨c, hc, zs', hle', hnc, hwfc, hinvc, hporc⟩ := step_kidsL hgood hp hL_ok hnd hwf hinv hpor hle hg
           exact ⟨c, hc, ih c.ls c.pz zs' c.ws hnc hwfc hinvc hporc hle'⟩
 
 def packFlatA (tt : ℕ) : List (ℕ × ℕ) → ℕ
   | [] => 0
-  | (m, _) :: rest => (if Nat.beq (Nat.land tt m) 0 then 1 else 0) + 64 * packFlatA tt rest
+  | (m, _) :: rest => (if Nat.beq (Nat.land tt m) 0 then 1 else 0) + 32 * packFlatA tt rest
 
 def packFlatB (tt : ℕ) : List (ℕ × ℕ) → ℕ
   | [] => 0
-  | (m, _) :: rest => (if Nat.beq (Nat.land tt m) m then 1 else 0) + 64 * packFlatB tt rest
+  | (m, _) :: rest => (if Nat.beq (Nat.land tt m) m then 1 else 0) + 32 * packFlatB tt rest
 
 lemma packFlatA_bitLane (tt : ℕ) (lanes : List (ℕ × ℕ)) :
     bitLane (packFlatA tt lanes) lanes.length (fun l => tt &&& (lanes.getD l (0, 0)).1 = 0) := by
@@ -3531,13 +3652,13 @@ lemma packFlatA_bitLane (tt : ℕ) (lanes : List (ℕ × ℕ)) :
     · cases l with
       | zero =>
         rw [laneVal_zero]; simp only [List.getD_cons_zero]
-        have hm : ((if Nat.beq (Nat.land tt p.1) 0 then 1 else 0) + 64 * packFlatA tt rest) % 64 =
+        have hm : ((if Nat.beq (Nat.land tt p.1) 0 then 1 else 0) + 32 * packFlatA tt rest) % 32 =
             (if Nat.beq (Nat.land tt p.1) 0 then 1 else 0) := by omega
         rw [hm]; refine ⟨hbit, fun he => ?_⟩
         simpa [Nat.beq_eq, land_eq] using he
       | succ l =>
         rw [laneVal_succ]
-        have hd : ((if Nat.beq (Nat.land tt p.1) 0 then 1 else 0) + 64 * packFlatA tt rest) / 64 =
+        have hd : ((if Nat.beq (Nat.land tt p.1) 0 then 1 else 0) + 32 * packFlatA tt rest) / 32 =
             packFlatA tt rest := by omega
         rw [hd]; simpa [List.getD_cons_succ] using ih.2 l (Nat.lt_of_succ_lt_succ hl)
 
@@ -3553,19 +3674,19 @@ lemma packFlatB_bitLane (tt : ℕ) (lanes : List (ℕ × ℕ)) :
     · cases l with
       | zero =>
         rw [laneVal_zero]; simp only [List.getD_cons_zero]
-        have hm : ((if Nat.beq (Nat.land tt p.1) p.1 then 1 else 0) + 64 * packFlatB tt rest) % 64 =
+        have hm : ((if Nat.beq (Nat.land tt p.1) p.1 then 1 else 0) + 32 * packFlatB tt rest) % 32 =
             (if Nat.beq (Nat.land tt p.1) p.1 then 1 else 0) := by omega
         rw [hm]; refine ⟨hbit, fun he => ?_⟩
         simpa [Nat.beq_eq, land_eq] using he
       | succ l =>
         rw [laneVal_succ]
-        have hd : ((if Nat.beq (Nat.land tt p.1) p.1 then 1 else 0) + 64 * packFlatB tt rest) / 64 =
+        have hd : ((if Nat.beq (Nat.land tt p.1) p.1 then 1 else 0) + 32 * packFlatB tt rest) / 32 =
             packFlatB tt rest := by omega
         rw [hd]; simpa [List.getD_cons_succ] using ih.2 l (Nat.lt_of_succ_lt_succ hl)
 
 lemma sumC_props {M : ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ)}
-    {ws : List W} (hwf : ∀ w ∈ ws, WWF M pairs lanes w) (hlen : ws.length ≤ 63) :
-    sumC ws < 64 ^ lanes.length ∧
+    {ws : List W} (hwf : ∀ w ∈ ws, WWF M pairs lanes w) (hlen : ws.length ≤ 31) :
+    sumC ws < 32 ^ lanes.length ∧
     ∀ l < lanes.length, laneVal (sumC ws) l = sumLaneC ws l ∧ sumLaneC ws l ≤ ws.length := by
   induction ws with
   | nil =>
@@ -3607,6 +3728,87 @@ variable (rawBank : List ℕ)
 
 def avM (M : ℕ) : Finset ℕ := (rawBank.map (· &&& M)).toFinset.filter (fun w => w ≠ 0 ∧ w ≠ M)
 
+def packWhere (test : ℕ → (ℕ × ℕ) → Bool) : ℕ → List (ℕ × ℕ) → ℕ
+  | _, [] => 0
+  | j, p :: ps => if test j p then 1 else 32 * packWhere test (j + 1) ps
+
+lemma packWhere_sound (test : ℕ → (ℕ × ℕ) → Bool) (j : ℕ) (lanes : List (ℕ × ℕ)) :
+    bitLane (packWhere test j lanes) lanes.length (fun l => test (j + l) (lanes.getD l (0, 0)) = true) := by
+  induction lanes generalizing j with
+  | nil => exact ⟨by simp [packWhere], fun l hl => by simp at hl⟩
+  | cons p rest ih =>
+    cases ht : test j p
+    · simp only [packWhere, ht, Bool.false_eq_true, ↓reduceIte]
+      have hr := ih (j + 1)
+      refine ⟨?_, fun l hl => ?_⟩
+      · simp only [List.length_cons, Nat.pow_succ, Nat.mul_comm]; have := hr.1; omega
+      · cases l with
+        | zero =>
+          rw [laneVal_zero, Nat.mul_mod_right]
+          simp
+        | succ l =>
+          rw [laneVal_succ]
+          have hd : (32 * packWhere test (j + 1) rest) / 32 = packWhere test (j + 1) rest := by omega
+          rw [hd]
+          have ha : j + 1 + l = j + l.succ := by omega
+          simpa only [List.getD_cons_succ, ha] using hr.2 l (Nat.lt_of_succ_lt_succ hl)
+    · simp only [packWhere, ht, ↓reduceIte]
+      refine ⟨?_, fun l _ => ?_⟩
+      · simp only [List.length_cons, Nat.pow_succ]
+        have hp : 0 < 32 ^ rest.length := by positivity
+        omega
+      · cases l with
+        | zero => simpa only [Nat.add_zero, List.getD_cons_zero] using
+            (show laneVal 1 0 ≤ 1 ∧ (laneVal 1 0 = 1 → test j p = true) from ⟨by decide, fun _ => ht⟩)
+        | succ l =>
+          rw [laneVal_eq_zero_of_lt (L := 1) (x := 1) (by decide) (by omega)]
+          simp
+
+def tightPossible (balance allowed : ℕ) : ℕ :=
+  Nat.land (Nat.land allowed (Nat.shiftRight balance 5))
+    (Nat.xor allowed
+      (Nat.lor (Nat.lor (Nat.lor (Nat.lor balance (Nat.shiftRight balance 1))
+        (Nat.shiftRight balance 2)) (Nat.shiftRight balance 3)) (Nat.shiftRight balance 4)))
+
+def eligibilityMask : ℕ → ℕ
+  | 0 => 0
+  | k + 1 => 1 + 32 * eligibilityMask k
+
+def tightTest (rawTest : ℕ → ℕ → Bool) (eligible z : ℕ) (a : W) (b : Option W)
+    (j : ℕ) (scope : ℕ × ℕ) : Bool :=
+  Nat.testBit eligible (6 * j) && Nat.beq (laneVal a.c j) 0 &&
+    (b.elim true fun w => Nat.beq (laneVal w.c j) 0) &&
+    orB (laneAlias scope.1 z a b) (rawTest scope.1 z)
+
+def tightAlias (rawTest : ℕ → ℕ → Bool) (lanes : List (ℕ × ℕ)) (active : ℕ) : GateBonus :=
+  fun balance z a b =>
+    stT (tightPossible balance (eligibilityMask active)) fun eligible =>
+      if Nat.beq eligible 0 then 0 else packWhere (tightTest rawTest eligible z a b) 0 lanes
+
+lemma tightAlias_sound (rawTest : ℕ → ℕ → Bool) (lanes : List (ℕ × ℕ)) (active : ℕ)
+    (hraw : ∀ area z, rawTest area z = true →
+      inAvailM area (avM rawBank area) (z &&& area)) :
+    justifyBonus (avM rawBank) lanes (tightAlias rawTest lanes active) := by
+  intro balance z a b
+  unfold tightAlias
+  rw [stT_eq]
+  split
+  · exact (noBonus_good (avM rawBank) lanes) balance z a b
+  · rename_i hnot
+    have h := packWhere_sound (tightTest rawTest (tightPossible balance (eligibilityMask active)) z a b) 0 lanes
+    refine ⟨h.1, fun j hj => ⟨(h.2 j hj).1, fun h1 => ?_⟩⟩
+    have hp := (h.2 j hj).2 h1
+    simp only [Nat.zero_add, tightTest, Bool.and_eq_true, Nat.beq_eq, orB_eq, Bool.or_eq_true] at hp
+    obtain ⟨⟨⟨_, ha0⟩, hb0⟩, hcase⟩ := hp
+    refine ⟨ha0, ?_, fun av hsub ha hb => ?_⟩
+    · cases b <;> simpa using hb0
+    · rcases hcase with halias | hrr
+      · exact laneAlias_good halias ha hb
+      · rcases hraw _ _ hrr with h0 | hM | hmem
+        · exact Or.inl h0
+        · exact Or.inr (Or.inl hM)
+        · exact Or.inr (Or.inr (hsub hmem))
+
 def SubRefute (M k : ℕ) : Prop := ¬ build (bopM M) (uopM M) (TARGET_FULL &&& M) k (avM rawBank M)
 
 def checkW (M : ℕ) (pairs : List (ℕ × ℕ)) (lanes : List (ℕ × ℕ)) (w : W) : Bool :=
@@ -3629,23 +3831,36 @@ def dedupNat : List ℕ → List ℕ → List ℕ
   | [], acc => acc.reverse
   | x :: xs, acc => if acc.contains x then dedupNat xs acc else dedupNat xs (x :: acc)
 
+def scopePairDrops : ℕ → List (ℕ × ℕ)
+  | 869216307 => [(16, 24)]
+  | _ => []
+
+def scopePairs (M target : ℕ) : List (ℕ × ℕ) :=
+  (mkPairs M target (List.range NM)).filter (fun pair => !(scopePairDrops M).contains pair)
+
+lemma scopePairs_valid (M target : ℕ) : ∀ pq ∈ scopePairs M target,
+    M.testBit pq.1 = true ∧ target.testBit pq.1 = true ∧
+    M.testBit pq.2 = true ∧ target.testBit pq.2 = false := by
+  intro pq h
+  exact valid_mkPairs M target (List.range NM) _ (List.mem_filter.mp h).1
+
 def mkInpw (M target : ℕ) (lanes : List (ℕ × ℕ)) : List W :=
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := scopePairs M target
   let rawWords := (rawBank.map (fun x => Nat.land x M)).filter (fun y => !Nat.beq y 0 && !Nat.beq y M)
   (dedupNat rawWords []).map (mkW pairs lanes)
 
 def checkNode (M target ngoal m60 guard binit K : ℕ) (lanes : List (ℕ × ℕ)) (inpw : List W) : Bool :=
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := scopePairs M target
   Nat.beq (Nat.land M CELL_FULL) M &&
   Nat.beq target (Nat.land TARGET_FULL M) && !Nat.beq target 0 && !Nat.beq target M &&
   Nat.beq ngoal (Nat.xor M target) &&
-  Nat.beq m60 (2 ^ pairs.length - 1) &&
+  Nat.beq m60 (2 ^ pairs.length - 1) && !pairs.isEmpty &&
   Nat.beq guard (packedGuard lanes.length) &&
   Nat.beq binit (packedBInit K lanes) &&
-  Nat.ble K 30 &&
+  Nat.ble K 14 &&
   lanes.all (fun p => Nat.beq (Nat.land p.1 M) p.1 &&
     !Nat.beq (Nat.land TARGET_FULL p.1) 0 && !Nat.beq (Nat.land TARGET_FULL p.1) p.1 &&
-    Nat.ble 1 p.2 && Nat.ble p.2 (min (20 + K) 31)) &&
+    Nat.ble 1 p.2 && Nat.ble p.2 (min (10 + K) 15)) &&
   decide (inpw.map W.tt).Nodup &&
   inpw.all (checkW M pairs lanes) &&
   rawBank.all (fun x => let y := Nat.land x M; Nat.beq y 0 || Nat.beq y M || (inpw.map W.tt).contains y) &&
@@ -3660,21 +3875,22 @@ lemma checkW_WWF {M : ℕ} {pairs : List (ℕ × ℕ)} {lanes : List (ℕ × ℕ
   · rw [ha]; exact packFlatA_bitLane w.tt lanes
   · rw [hb]; exact packFlatB_bitLane w.tt lanes
 
-theorem prove_submat {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ × ℕ)} {inpw : List W}
+theorem prove_submat {bonus : GateBonus} {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ × ℕ)} {inpw : List W}
+    (hgood : justifyBonus (avM rawBank) lanes bonus)
     (hchk : checkNode rawBank M target ngoal m60 guard binit K lanes inpw = true)
     (hL : ∀ p ∈ lanes, SubRefute rawBank p.1 (p.2 - 1))
     (hRoots : ((inpw.sublists.filter (okRoot m60 guard binit K)).map (fun l => (⟨0, Nat.sub binit (sumC l), l⟩ : St))).all
-      (fun s => !noptF M target ngoal m60 guard K s.ls s.pz s.ws) = true) :
+      (fun s => !noptF bonus M target ngoal m60 guard K s.ls s.pz s.ws) = true) :
     SubRefute rawBank M K := by
   unfold checkNode at hchk
   simp only [Bool.and_eq_true, Bool.not_eq_true', Nat.beq_eq, Nat.ble_eq, land_eq, xor_eq,
     decide_eq_true_eq, List.all_eq_true, Bool.or_eq_true, List.contains_iff_mem] at hchk
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hM_sub, ht_eq⟩, ht0_b⟩, ht1_b⟩, hngoal⟩, hm60⟩, hguard⟩, hbinit⟩, hK30⟩, hL_chk⟩, hnd_inpw⟩, hwf_inpw⟩, hcov_inpw⟩, hsub_inpw⟩ := hchk
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hM_sub, ht_eq⟩, ht0_b⟩, ht1_b⟩, hngoal⟩, hm60⟩, hnonempty⟩, hguard⟩, hbinit⟩, hK30⟩, hL_chk⟩, hnd_inpw⟩, hwf_inpw⟩, hcov_inpw⟩, hsub_inpw⟩ := hchk
   have ht0 : target ≠ 0 := fun he => by simp [he] at ht0_b
   have ht1 : target ≠ M := fun he => by simp [he] at ht1_b
-  let pairs := mkPairs M target (List.range NM)
+  let pairs := scopePairs M target
   have hpairs : ∀ pq ∈ pairs, M.testBit pq.1 = true ∧ target.testBit pq.1 = true ∧
-      M.testBit pq.2 = true ∧ target.testBit pq.2 = false := valid_mkPairs M target (List.range NM)
+      M.testBit pq.2 = true ∧ target.testBit pq.2 = false := scopePairs_valid M target
   have hL_props : ∀ p ∈ lanes, p.1 &&& M = p.1 ∧ target &&& p.1 ≠ 0 ∧ target &&& p.1 ≠ p.1 ∧
       1 ≤ p.2 ∧ ¬ build (bopM p.1) (uopM p.1) (target &&& p.1) (p.2 - 1) (avM rawBank p.1) := by
     intro p hp
@@ -3685,11 +3901,11 @@ theorem prove_submat {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ
     · rw [htp_eq]; intro he; simp [he] at htp0
     · rw [htp_eq]; intro he; simp [he] at htp1
     · rw [htp_eq]; exact hL p hp
-  have hL_bnd : ∀ p ∈ lanes, 1 ≤ p.2 ∧ p.2 ≤ 20 + K := by
+  have hL_bnd : ∀ p ∈ lanes, 1 ≤ p.2 ∧ p.2 ≤ 10 + K := by
     intro p hp
     have hc := hL_chk p hp
     exact ⟨hc.1.2, hc.2.trans (Nat.min_le_left _ _)⟩
-  have hL_digit : ∀ p ∈ lanes, p.2 ≤ 31 := fun p hp =>
+  have hL_digit : ∀ p ∈ lanes, p.2 ≤ 15 := fun p hp =>
     (hL_chk p hp).2.trans (Nat.min_le_right _ _)
   intro hb
   rw [← ht_eq] at hb
@@ -3755,42 +3971,12 @@ theorem prove_submat {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ
       have h1 := ncuts1_of_live hpairs hwf_l htr'
       rw [hl, ncuts_nil] at h1
       have hp_pos : 0 < pairs.length := by
-        have hpos : ∃ b < NM, M.testBit b = true ∧ target.testBit b = true := by
-          by_contra hall; push Not at hall
-          apply ht0; apply Nat.eq_of_testBit_eq; intro b
-          rw [Nat.zero_testBit]
-          by_cases hb' : b < NM
-          · by_cases hMb : M.testBit b = true
-            · exact Bool.eq_false_iff.mpr (hall b hb' hMb)
-            · have hm0 : M.testBit b = false := Bool.eq_false_iff.mpr hMb
-              rw [ht_eq, Nat.testBit_land, hm0, Bool.and_false]
-          · have hMb : M.testBit b = false := by
-              have := congrArg (fun n => n.testBit b) hM_sub
-              rw [Nat.testBit_land, testBit_CELL] at this; simp [hb'] at this; exact this
-            rw [ht_eq, Nat.testBit_land, hMb, Bool.and_false]
-        have hneg : ∃ b < NM, M.testBit b = true ∧ target.testBit b = false := by
-          by_contra hall; push Not at hall
-          apply ht1; apply Nat.eq_of_testBit_eq; intro b
-          by_cases hb' : b < NM
-          · by_cases hMb : M.testBit b = true
-            · have htb : target.testBit b = true := by
-                cases h : target.testBit b
-                · exact absurd h (hall b hb' hMb)
-                · rfl
-              rw [htb, hMb]
-            · have hm0 : M.testBit b = false := Bool.eq_false_iff.mpr hMb
-              rw [ht_eq, Nat.testBit_land, hm0, Bool.and_false]
-          · have hMb : M.testBit b = false := by
-              have := congrArg (fun n => n.testBit b) hM_sub
-              rw [Nat.testBit_land, testBit_CELL] at this; simp [hb'] at this; exact this
-            rw [ht_eq, Nat.testBit_land, hMb, Bool.and_false]
-        obtain ⟨p, hp1, hp2, hp3⟩ := hpos
-        obtain ⟨q, hq1, hq2, hq3⟩ := hneg
-        have hmem : (p, q) ∈ pairs := by
-          simp only [pairs, mkPairs, List.mem_flatMap, List.mem_map, List.mem_filter, List.mem_range,
-            Bool.and_eq_true, Bool.not_eq_true']
-          exact ⟨p, ⟨hp1, hp2, hp3⟩, q, ⟨hq1, hq2, hq3⟩, rfl⟩
-        exact List.length_pos_of_mem hmem
+        cases heq : pairs with
+        | nil =>
+          have hh : (scopePairs M target).isEmpty = false := hnonempty
+          change (scopePairs M target) = [] at heq
+          simp [heq] at hh
+        | cons p ps => simp
       have hpow : 1 < 2 ^ pairs.length := Nat.one_lt_pow (Nat.ne_of_gt hp_pos) (by decide)
       omega
     · rfl
@@ -3806,10 +3992,10 @@ theorem prove_submat {M target ngoal m60 guard binit K : ℕ} {lanes : List (ℕ
       · rw [hm60]; exact disjPair_of_live hpairs hl_nd hwf_l htr' hzs_le h
       · rfl
   have hl_root : l ∈ inpw.sublists.filter (okRoot m60 guard binit K) := List.mem_filter.mpr ⟨hl_sub, hok⟩
-  have h1 := noptF_complete ht0 ht1 hpairs hL_props K 0 (binit - sumC l) zs l hl_nd hwf_l hinv_l hpor' hzs_le
+  have h1 := noptF_complete hgood ht0 ht1 hpairs hL_props K 0 (binit - sumC l) zs l hl_nd hwf_l hinv_l hpor' hzs_le
   rw [← hngoal, ← hm60, ← hguard] at h1
   have h2 := List.all_eq_true.mp hRoots ⟨0, Nat.sub binit (sumC l), l⟩ (List.mem_map.mpr ⟨l, hl_root, rfl⟩)
-  change !noptF M target ngoal m60 guard K 0 (binit - sumC l) l = true at h2
+  change !noptF bonus M target ngoal m60 guard K 0 (binit - sumC l) l = true at h2
   rw [h1] at h2; exact Bool.noConfusion h2
 
 lemma allFromSlice {α : Type} (test : α → Bool) (xs : List α) (i n : ℕ)
@@ -3820,21 +4006,121 @@ lemma allFromSlice {α : Type} (test : α → Bool) (xs : List α) (i n : ℕ)
   rw [← List.drop_drop, List.take_append_drop] at joined
   exact joined
 
+def aliasRawWords : List ℕ := [63,4032,16515072,1056964608,1090785345,2181570690,8726282760,17452565520]
+
+inductive AliasTree where
+  | atom : ℕ → AliasTree
+  | split : ℕ → AliasTree → AliasTree → AliasTree
+
+def AliasTree.values : AliasTree → List ℕ
+  | .atom v => [v]
+  | .split _ l r => l.values ++ r.values
+
+def AliasTree.check : AliasTree → ℕ → Bool
+  | .atom v, q => Nat.beq q v
+  | .split pivot l r, q => bif Nat.ble q pivot then l.check q else r.check q
+
+lemma AliasTree.check_sound (t : AliasTree) {q : ℕ} (h : t.check q = true) : q ∈ t.values := by
+  induction t with
+  | atom v =>
+    change Nat.beq q v = true at h
+    exact List.mem_singleton.mpr (Nat.beq_eq.mp h)
+  | split pivot l r ihl ihr =>
+    change (bif Nat.ble q pivot then l.check q else r.check q) = true at h
+    change q ∈ l.values ++ r.values
+    cases hc : Nat.ble q pivot
+    · simp [hc] at h
+      exact List.mem_append_right _ (ihr h)
+    · simp [hc] at h
+      exact List.mem_append_left _ (ihl h)
+
+def projectedAliasValues (m : ℕ) : List ℕ := 0 :: m :: aliasRawWords.map (· &&& m)
+
+def AliasTree.known (t : AliasTree) (m : ℕ) : Bool :=
+  t.values.all (fun q => (projectedAliasValues m).contains q)
+
+def AliasTree.rawAlias (t : AliasTree) (m tt : ℕ) : Bool := t.check (Nat.land tt m)
+
+lemma AliasTree.rawAlias_sound {t : AliasTree} {m tt : ℕ}
+    (hknown : t.known m = true) (hcheck : t.rawAlias m tt = true) :
+    tt &&& m = 0 ∨ tt &&& m = m ∨ ∃ r ∈ aliasRawWords, tt &&& m = r &&& m := by
+  have hm := t.check_sound hcheck
+  have ht := List.all_eq_true.mp hknown _ hm
+  have hmem : tt &&& m ∈ projectedAliasValues m := by simpa [List.contains_iff_mem, land_eq] using ht
+  simp only [projectedAliasValues,List.mem_cons,List.mem_map] at hmem
+  rcases hmem with h0 | h1 | ⟨r,hr,he⟩
+  · exact Or.inl h0
+  · exact Or.inr (Or.inl h1)
+  · exact Or.inr (Or.inr ⟨r,hr,he.symm⟩)
+
+def aliasE0Tree0 : AliasTree := (.split 17039425 (.split 960 (.split 15 (.split 0 (.atom 0) (.atom 15)) (.atom 960)) (.split 3932160 (.atom 3932160) (.atom 17039425))) (.split 136315400 (.split 34078850 (.atom 34078850) (.atom 136315400)) (.split 251658240 (.atom 251658240) (.atom 255591375))))
+lemma aliasE0Tree0_known : aliasE0Tree0.known 255591375 = true := by decide +kernel
+
+def aliasE0Tree1 : AliasTree := (.split 17039425 (.split 1472 (.split 23 (.split 0 (.atom 0) (.atom 23)) (.atom 1472)) (.split 6029312 (.atom 6029312) (.atom 17039425))) (.split 272630800 (.split 34078850 (.atom 34078850) (.atom 272630800)) (.split 385875968 (.atom 385875968) (.atom 391906775))))
+lemma aliasE0Tree1_known : aliasE0Tree1.known 391906775 = true := by decide +kernel
+
+def aliasE0Tree2 : AliasTree := (.split 17039425 (.split 1856 (.split 29 (.split 0 (.atom 0) (.atom 29)) (.atom 1856)) (.split 7602176 (.atom 7602176) (.atom 17039425))) (.split 272630800 (.split 136315400 (.atom 136315400) (.atom 272630800)) (.split 486539264 (.atom 486539264) (.atom 494143325))))
+lemma aliasE0Tree2_known : aliasE0Tree2.known 494143325 = true := by decide +kernel
+
+def aliasE0Tree3 : AliasTree := (.split 34078850 (.split 1920 (.split 30 (.split 0 (.atom 0) (.atom 30)) (.atom 1920)) (.split 7864320 (.atom 7864320) (.atom 34078850))) (.split 272630800 (.split 136315400 (.atom 136315400) (.atom 272630800)) (.split 503316480 (.atom 503316480) (.atom 511182750))))
+lemma aliasE0Tree3_known : aliasE0Tree3.known 511182750 = true := by decide +kernel
+
+def aliasE0Tree4 : AliasTree := (.split 33554562 (.split 1984 (.split 31 (.split 0 (.atom 0) (.atom 31)) (.atom 1984)) (.split 16777281 (.atom 16777281) (.atom 33554562))) (.split 268436496 (.split 134218248 (.atom 134218248) (.atom 268436496)) (.split 520093696 (.atom 520093696) (.atom 520095711))))
+lemma aliasE0Tree4_known : aliasE0Tree4.known 520095711 = true := by decide +kernel
+
+def aliasBalanced (m tt : ℕ) : Bool :=
+  if m = 255591375 then aliasE0Tree0.rawAlias m tt else
+  if m = 391906775 then aliasE0Tree1.rawAlias m tt else
+  if m = 494143325 then aliasE0Tree2.rawAlias m tt else
+  if m = 511182750 then aliasE0Tree3.rawAlias m tt else
+  if m = 520095711 then aliasE0Tree4.rawAlias m tt else
+  false
+
+lemma aliasBalanced_sound {m tt : ℕ} (h : aliasBalanced m tt = true) :
+    tt &&& m = 0 ∨ tt &&& m = m ∨ ∃ r ∈ aliasRawWords, tt &&& m = r &&& m := by
+  unfold aliasBalanced at h
+  split_ifs at h
+  · subst m; exact AliasTree.rawAlias_sound aliasE0Tree0_known h
+  · subst m; exact AliasTree.rawAlias_sound aliasE0Tree1_known h
+  · subst m; exact AliasTree.rawAlias_sound aliasE0Tree2_known h
+  · subst m; exact AliasTree.rawAlias_sound aliasE0Tree3_known h
+  · subst m; exact AliasTree.rawAlias_sound aliasE0Tree4_known h
+
 def rawV0 : List ℕ := [63, 4032, 16515072, 1056964608, 1090785345, 2181570690, 8726282760, 17452565520]
 
-def lanesV0 : List (ℕ × ℕ) := [(255591375, 10), (391906775, 10), (494143325, 10), (511182750, 10), (520095711, 9), (238551950, 8), (385877463, 8), (477103900, 8)]
-def wordsV0 : List W := [⟨0x1f,0x1ffffffff,0x300600c0180300600c01803,0x1ff3fe7fc,0x300600c01803007ff3fe7fc,0x0,0x0,0x0⟩,⟨0x7c0,0x7ffffe00000000,0x1c0380700e01c0380700e01c,0x7e3fc600000000,0x1c0380700e7e3fc60700e01c,0x0,0x0,0x0⟩,⟨0x7c0000,0x1fffff80000000000000,0xe01c0380700e01c0380700e0,0x1c7f8f80000000000000,0xe01c1c7f8f8e01c0380700e0,0x1001000000,0x0,0x1001000000⟩,⟨0x1f000000,0x7ffffe0000000000000000000,0x700e01c0380700e01c0380700,0xff1fe0000000000000000000,0xff1ffc0380700e01c0380700,0x0,0x0,0x0⟩,⟨0x1040041,0x3ff800000000007ff,0x1042084108210420841082104,0x37d800000000006fb,0x1042084137d904208410826fb,0x40040040000,0x0,0x40040040000⟩,⟨0x2080082,0x1ffc00000ffe00000000,0x20140280500a0140280500a01,0x17f800000bfc00000000,0x2014037f900a01bfc80500a01,0x40000001000,0x0,0x40000001000⟩,⟨0x8200208,0xffe00000000001ffc00000,0x480901202404809012024048,0xf6e00000000001edc00000,0x48f6e12024048091edc24048,0x1000000040,0x0,0x1000000040⟩,⟨0x10400410,0x7ff0000000000000000000000,0x921242484909212424849092,0x76d0000000000000000000000,0x76d1242484909212424849092,0x40000001,0x0,0x40000001⟩]
-def rootsV0 : List St := (wordsV0.sublists.filter (okRoot 0x7ffffffffffffffffffffffff 142971416741920 156374969751649 11)).map
-    (fun ws => ⟨0, 156374969751649 - sumC ws, ws⟩)
+lemma axisRawAvail {area z : ℕ} (h : aliasBalanced area z = true) :
+    inAvailM area (avM rawV0 area) (z &&& area) := by
+  rcases aliasBalanced_sound h with hz | hM | ⟨raw, hraw, heq⟩
+  · exact Or.inl hz
+  · exact Or.inr (Or.inl hM)
+  · by_cases hz : z &&& area = 0
+    · exact Or.inl hz
+    · by_cases hm : z &&& area = area
+      · exact Or.inr (Or.inl hm)
+      · right; right
+        unfold avM
+        exact Finset.mem_filter.mpr
+          ⟨List.mem_toFinset.mpr (List.mem_map.mpr ⟨raw, hraw, heq.symm⟩), hz, hm⟩
+
+def lanesV0 : List (ℕ × ℕ) := [(255591375, 10), (391906775, 10), (494143325, 10), (511182750, 10), (520095711, 10), (238551950, 8), (385877463, 8), (477103900, 8)]
+def bonusV0 : GateBonus := tightAlias aliasBalanced lanesV0 5
+
+lemma bonusV0_good : justifyBonus (avM rawV0) lanesV0 bonusV0 := by
+  exact tightAlias_sound rawV0 aliasBalanced lanesV0 5 fun _ _ h => axisRawAvail h
+
+def wordsV0 : List W := [⟨0x1f,0x1ffffffff,0x300600c0180300600c01803,0x1ff3fe7fc,0x300600c01803007ff3fe7fc,0x0,0x0,0x0⟩,⟨0x7c0,0x7ffffe00000000,0x1c0380700e01c0380700e01c,0x7e3fc600000000,0x1c0380700e7e3fc60700e01c,0x0,0x0,0x0⟩,⟨0x7c0000,0x1fffff80000000000000,0xe01c0380700e01c0380700e0,0x1c7f8f80000000000000,0xe01c1c7f8f8e01c0380700e0,0x40100000,0x0,0x40100000⟩,⟨0x1f000000,0x7ffffe0000000000000000000,0x700e01c0380700e01c0380700,0xff1fe0000000000000000000,0xff1ffc0380700e01c0380700,0x0,0x0,0x0⟩,⟨0x1040041,0x3ff800000000007ff,0x1042084108210420841082104,0x37d800000000006fb,0x1042084137d904208410826fb,0x802008000,0x0,0x802008000⟩,⟨0x2080082,0x1ffc00000ffe00000000,0x20140280500a0140280500a01,0x17f800000bfc00000000,0x2014037f900a01bfc80500a01,0x800000400,0x0,0x800000400⟩,⟨0x8200208,0xffe00000000001ffc00000,0x480901202404809012024048,0xf6e00000000001edc00000,0x48f6e12024048091edc24048,0x40000020,0x0,0x40000020⟩,⟨0x10400410,0x7ff0000000000000000000000,0x921242484909212424849092,0x76d0000000000000000000000,0x76d1242484909212424849092,0x2000001,0x0,0x2000001⟩]
+def rootsV0 : List St := (wordsV0.sublists.filter (okRoot 0x7ffffffffffffffffffffffff 567489872400 673892058673 11)).map
+    (fun ws => ⟨0, 673892058673 - sumC ws, ws⟩)
 def rejectedV0 (s : St) : Bool :=
-    !noptF 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 142971416741920 11 s.ls s.pz s.ws
+    !noptF bonusV0 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 567489872400 11 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV0 : checkNode rawV0 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 142971416741920 156374969751649 11 lanesV0 wordsV0 = true := by decide +kernel
+lemma wordsValidV0 : checkNode rawV0 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 567489872400 673892058673 11 lanesV0 wordsV0 = true := by decide +kernel
 
-def symbolicV0 : List St := rootsV0.flatMap (kidsL 0x1f7c07df 0x7ffffffffffffffffffffffff 142971416741920 10)
-def wordTapeV0 : List W := [⟨0x7df,0x7fffffffffffff,0x1f03e07c0f81f03e07c0f81f,0x7e0fc1f83f07e0,0x1f03e07c0ffe0fc1f83f07e0,0x0,0x0,0x0⟩, ⟨0x1f,0x1ffffffff,0x300600c0180300600c01803,0x1ff3fe7fc,0x300600c01803007ff3fe7fc,0x0,0x0,0x0⟩, ⟨0x7c0000,0x1fffff80000000000000,0xe01c0380700e01c0380700e0,0x1c7f8f80000000000000,0xe01c1c7f8f8e01c0380700e0,0x1001000000,0x0,0x1001000000⟩, ⟨0x1040041,0x3ff800000000007ff,0x1042084108210420841082104,0x37d800000000006fb,0x1042084137d904208410826fb,0x40040040000,0x0,0x40040040000⟩, ⟨0x2080082,0x1ffc00000ffe00000000,0x20140280500a0140280500a01,0x17f800000bfc00000000,0x2014037f900a01bfc80500a01,0x40000001000,0x0,0x40000001000⟩, ⟨0x8200208,0xffe00000000001ffc00000,0x480901202404809012024048,0xf6e00000000001edc00000,0x48f6e12024048091edc24048,0x1000000040,0x0,0x1000000040⟩, ⟨0x10400410,0x7ff0000000000000000000000,0x921242484909212424849092,0x76d0000000000000000000000,0x76d1242484909212424849092,0x40000001,0x0,0x40000001⟩, ⟨0x7c0,0x7ffffe00000000,0x1c0380700e01c0380700e01c,0x7e3fc600000000,0x1c0380700e7e3fc60700e01c,0x0,0x0,0x0⟩, ⟨0x7c001f,0x1fffff800001ffffffff,0xe31c638c718e31c638c718e3,0x1c738e000001c738e71c,0xe31c7c738e0e31c7c738e71c,0x0,0x0,0x0⟩, ⟨0x104005f,0x3ff800001ffffffff,0x10720e41c8390720e41c83907,0x37c000001be37c6f8,0x10720e41f7c10720fbe37c6f8,0x0,0x0,0x0⟩, ⟨0x820021f,0xffe00000000001ffffffff,0x4b09612c2584b09612c2584b,0xf6800000000001ed3da7b4,0x4bf6812c2584b097ed3da7b4,0x0,0x0,0x0⟩, ⟨0x7c07c0,0x1ffffffffffe00000000,0xfc1f83f07e0fc1f83f07e0fc,0x1c0f81f03e0600000000,0xfc1f9c0f81f03e063f07e0fc,0x0,0x0,0x0⟩, ⟨0x20807c2,0x1ffc007ffffe00000000,0x21d43a8750ea1d43a8750ea1d,0x1788005e2bc400000000,0x21d43b7890ede2bc48750ea1d,0x0,0x0,0x0⟩, ⟨0x87c0208,0xffffffff800001ffc00000,0xe81d03a0740e81d03a0740e8,0xe2fc5f8b800001c5c00000,0xe8e2fc5f8b8e81d1c5c740e8,0x1000000000,0x0,0x1000000000⟩, ⟨0x107c0410,0x7ff001fffff80000000000000,0xf21e43c8790f21e43c8790f2,0x70d001c378680000000000000,0x70d1e5c37868f21e43c8790f2,0x0,0x0,0x0⟩, ⟨0x1f7c07c0,0x7fffffffffffffffe00000000,0x7fcff9ff3fe7fcff9ff3fe7fc,0x300600c0180300600000000,0x300600c01803007ff3fe7fc,0x0,0x0,0x0⟩, ⟨0x1f7c001f,0x7ffffffffff800001ffffffff,0x7e3fc7f8ff1fe3fc7f8ff1fe3,0x1c0380700e0000000700e01c,0x1c0380700e7e3fc60700e01c,0x0,0x0,0x0⟩, ⟨0x1f0007df,0x7ffffe000007fffffffffffff,0x71fe3fc7f8ff1fe3fc7f8ff1f,0xe01c0000000e01c0380700e0,0xe01c1c7f8f8e01c0380700e0,0x0,0x1001000000,0x1001000000⟩, ⟨0x1f000000,0x7ffffe0000000000000000000,0x700e01c0380700e01c0380700,0xff1fe0000000000000000000,0xff1ffc0380700e01c0380700,0x0,0x0,0x0⟩, ⟨0x1f00001f,0x7ffffe00000000001ffffffff,0x703e07c0f81f03e07c0f81f03,0xfc1f8000000000003f07e0fc,0xfc1f9c0f81f03e063f07e0fc,0x0,0x0,0x0⟩, ⟨0x1f0007c0,0x7ffffe000007ffffe00000000,0x71ce39c738e71ce39c738e71c,0xe31c6000000e31c600000000,0xe31c7c738e0e31c7c738e71c,0x0,0x0,0x0⟩, ⟨0x1f040041,0x7ffffe003ff800000000007ff,0x704e09c1382704e09c1382704,0xfb1f60007d800000000000fb,0xfb1f7c107df04e09c13820fb,0x0,0x0,0x0⟩, ⟨0x1f080082,0x7fffffffc00000ffe00000000,0x701e03c0780f01e03c0780f01,0xfe1fc3f8000001fc00000000,0xfe1fc3fb80f011fdc0780f01,0x0,0x0,0x0⟩, ⟨0x7c07df,0x1fffffffffffffffffff,0xff1fe3fc7f8ff1fe3fc7f8ff,0x1c0380700e01c0380700,0xff1ffc0380700e01c0380700,0x0,0x0,0x0⟩, ⟨0x1f7c0000,0x7ffffffffff80000000000000,0x7e0fc1f83f07e0fc1f83f07e0,0x1f03e07c0f80000000000000,0x1f03e07c0ffe0fc1f83f07e0,0x0,0x0,0x0⟩]
-def stockTapeV0 : List (ℕ × ℕ × List ℕ) := [(2015,147439273248800,[0, 1, 2, 3, 4, 5, 6]), (2015,147439273248800,[0, 7, 2, 3, 4, 5, 6]), (2015,147439273248800,[0, 1, 7, 2, 3, 4, 5, 6]), (8126495,147439273248800,[8, 1, 7, 3, 4, 5, 6]), (8126495,147370536994848,[8, 2, 7, 3, 4, 5, 6]), (8126495,147370536994848,[8, 1, 2, 7, 3, 4, 5, 6]), (17039455,147439273248800,[9, 1, 7, 2, 4, 5, 6]), (136315423,147439273248800,[10, 7, 2, 3, 4, 6]), (136315423,147439273248800,[10, 1, 7, 2, 3, 4, 6]), (8128448,147439273248800,[11, 7, 1, 3, 4, 5, 6]), (8128448,147370536994848,[11, 2, 1, 3, 4, 5, 6]), (8128448,147370536994848,[11, 7, 2, 1, 3, 4, 5, 6]), (34080706,147439273248800,[12, 7, 1, 2, 3, 5, 6]), (142344712,147370536994848,[13, 2, 1, 7, 3, 4, 6]), (276562960,147370536994848,[14, 2, 1, 7, 3, 4, 5]), (528222144,147439273248800,[15, 7, 2, 3, 4, 5, 6]), (528222144,147439273248800,[15, 1, 7, 2, 3, 4, 5, 6]), (528220191,147439273248800,[16, 1, 2, 3, 4, 5, 6]), (528220191,147439273248800,[16, 7, 1, 2, 3, 4, 5, 6]), (520095711,147370536994848,[17, 1, 7, 3, 4, 5, 6]), (2015,147508009502752,[0, 1, 18, 3, 4, 5, 6]), (2015,147508009502752,[0, 7, 18, 3, 4, 5, 6]), (2015,147508009502752,[0, 1, 7, 18, 3, 4, 5, 6]), (520093727,147508009502752,[19, 1, 7, 3, 4, 5, 6]), (520093727,147508009502752,[19, 18, 7, 3, 4, 5, 6]), (520093727,147508009502752,[19, 1, 18, 7, 3, 4, 5, 6]), (17039455,147508009502752,[9, 7, 18, 4, 5, 6]), (17039455,147508009502752,[9, 1, 7, 18, 4, 5, 6]), (136315423,147508009502752,[10, 1, 7, 18, 3, 4, 6]), (520095680,147508009502752,[20, 7, 1, 3, 4, 5, 6]), (520095680,147508009502752,[20, 18, 1, 3, 4, 5, 6]), (520095680,147508009502752,[20, 7, 18, 1, 3, 4, 5, 6]), (34080706,147508009502752,[12, 1, 18, 3, 5, 6]), (34080706,147508009502752,[12, 7, 1, 18, 3, 5, 6]), (520355905,147508009502752,[21, 18, 1, 7, 4, 5, 6]), (520618114,147508009502752,[22, 18, 1, 7, 3, 5, 6]), (528222144,147508009502752,[15, 7, 18, 3, 4, 5, 6]), (528222144,147508009502752,[15, 1, 7, 18, 3, 4, 5, 6]), (528220191,147508009502752,[16, 1, 18, 3, 4, 5, 6]), (528220191,147508009502752,[16, 7, 1, 18, 3, 4, 5, 6]), (8128479,147508009502752,[23, 1, 7, 3, 4, 5, 6]), (8128479,147508009502752,[23, 18, 1, 7, 3, 4, 5, 6]), (8126495,147439273248800,[8, 1, 18, 3, 4, 5, 6]), (8126495,147370536994848,[8, 2, 18, 3, 4, 5, 6]), (8126495,147370536994848,[8, 1, 2, 18, 3, 4, 5, 6]), (520093727,147439273248800,[19, 1, 2, 3, 4, 5, 6]), (520093727,147439273248800,[19, 18, 2, 3, 4, 5, 6]), (520093727,147439273248800,[19, 1, 18, 2, 3, 4, 5, 6]), (17039455,147439273248800,[9, 1, 2, 18, 4, 5, 6]), (136315423,147439273248800,[10, 1, 2, 18, 3, 4, 6]), (528220160,147370536994848,[24, 2, 1, 3, 4, 5, 6]), (528220160,147439273248800,[24, 18, 1, 3, 4, 5, 6]), (528220160,147370536994848,[24, 2, 18, 1, 3, 4, 5, 6]), (142344712,147439273248800,[13, 1, 18, 3, 4, 6]), (142344712,147370536994848,[13, 2, 1, 18, 3, 4, 6]), (276562960,147439273248800,[14, 1, 18, 3, 4, 5]), (276562960,147370536994848,[14, 2, 1, 18, 3, 4, 5]), (520355905,147439273248800,[21, 1, 2, 4, 5, 6]), (520355905,147439273248800,[21, 18, 1, 2, 4, 5, 6]), (520618114,147439273248800,[22, 18, 1, 2, 3, 5, 6]), (528222144,147439273248800,[15, 2, 18, 3, 4, 5, 6]), (528222144,147439273248800,[15, 1, 2, 18, 3, 4, 5, 6]), (520095711,147370536994848,[17, 1, 18, 3, 4, 5, 6]), (8128479,147439273248800,[23, 1, 2, 3, 4, 5, 6]), (8128479,147439273248800,[23, 18, 1, 2, 3, 4, 5, 6]), (8128448,147439273248800,[11, 7, 18, 3, 4, 5, 6]), (8128448,147370536994848,[11, 2, 18, 3, 4, 5, 6]), (8128448,147370536994848,[11, 7, 2, 18, 3, 4, 5, 6]), (520095680,147439273248800,[20, 7, 2, 3, 4, 5, 6]), (520095680,147439273248800,[20, 18, 2, 3, 4, 5, 6]), (520095680,147439273248800,[20, 7, 18, 2, 3, 4, 5, 6]), (34080706,147439273248800,[12, 7, 2, 18, 3, 5, 6]), (528220160,147370536994848,[24, 2, 7, 3, 4, 5, 6]), (528220160,147439273248800,[24, 18, 7, 3, 4, 5, 6]), (528220160,147370536994848,[24, 2, 18, 7, 3, 4, 5, 6]), (142344712,147370536994848,[13, 2, 7, 18, 3, 4, 6]), (276562960,147439273248800,[14, 7, 18, 3, 4, 5]), (276562960,147370536994848,[14, 2, 7, 18, 3, 4, 5]), (520355905,147439273248800,[21, 18, 7, 2, 4, 5, 6]), (520618114,147439273248800,[22, 7, 2, 3, 5, 6]), (520618114,147439273248800,[22, 18, 7, 2, 3, 5, 6]), (528220191,147439273248800,[16, 2, 18, 3, 4, 5, 6]), (528220191,147439273248800,[16, 7, 2, 18, 3, 4, 5, 6]), (520095711,147370536994848,[17, 7, 18, 3, 4, 5, 6]), (8128479,147439273248800,[23, 7, 2, 3, 4, 5, 6]), (8128479,147439273248800,[23, 18, 7, 2, 3, 4, 5, 6]), (2015,147439273248800,[0, 1, 2, 18, 3, 4, 5, 6]), (2015,147439273248800,[0, 7, 2, 18, 3, 4, 5, 6]), (2015,147439273248800,[0, 1, 7, 2, 18, 3, 4, 5, 6]), (8126495,147439273248800,[8, 1, 7, 18, 3, 4, 5, 6]), (8126495,147370536994848,[8, 2, 7, 18, 3, 4, 5, 6]), (8126495,147370536994848,[8, 1, 2, 7, 18, 3, 4, 5, 6]), (520093727,147439273248800,[19, 1, 7, 2, 3, 4, 5, 6]), (520093727,147439273248800,[19, 18, 7, 2, 3, 4, 5, 6]), (520093727,147439273248800,[19, 1, 18, 7, 2, 3, 4, 5, 6]), (17039455,147439273248800,[9, 7, 2, 18, 4, 5, 6]), (17039455,147439273248800,[9, 1, 7, 2, 18, 4, 5, 6]), (136315423,147439273248800,[10, 7, 2, 18, 3, 4, 6]), (136315423,147439273248800,[10, 1, 7, 2, 18, 3, 4, 6]), (8128448,147439273248800,[11, 7, 1, 18, 3, 4, 5, 6]), (8128448,147370536994848,[11, 2, 1, 18, 3, 4, 5, 6]), (8128448,147370536994848,[11, 7, 2, 1, 18, 3, 4, 5, 6]), (520095680,147439273248800,[20, 7, 1, 2, 3, 4, 5, 6]), (520095680,147439273248800,[20, 18, 1, 2, 3, 4, 5, 6]), (520095680,147439273248800,[20, 7, 18, 1, 2, 3, 4, 5, 6]), (34080706,147439273248800,[12, 1, 2, 18, 3, 5, 6]), (34080706,147439273248800,[12, 7, 1, 2, 18, 3, 5, 6]), (528220160,147370536994848,[24, 2, 1, 7, 3, 4, 5, 6]), (528220160,147439273248800,[24, 18, 1, 7, 3, 4, 5, 6]), (528220160,147370536994848,[24, 2, 18, 1, 7, 3, 4, 5, 6]), (142344712,147439273248800,[13, 1, 7, 18, 3, 4, 6]), (142344712,147370536994848,[13, 2, 1, 7, 18, 3, 4, 6]), (276562960,147439273248800,[14, 1, 7, 18, 3, 4, 5]), (276562960,147370536994848,[14, 2, 1, 7, 18, 3, 4, 5]), (520355905,147439273248800,[21, 1, 7, 2, 4, 5, 6]), (520355905,147439273248800,[21, 18, 1, 7, 2, 4, 5, 6]), (520618114,147439273248800,[22, 1, 7, 2, 3, 5, 6]), (520618114,147439273248800,[22, 18, 1, 7, 2, 3, 5, 6]), (528222144,147439273248800,[15, 7, 2, 18, 3, 4, 5, 6]), (528222144,147439273248800,[15, 1, 7, 2, 18, 3, 4, 5, 6]), (528220191,147439273248800,[16, 1, 2, 18, 3, 4, 5, 6]), (528220191,147439273248800,[16, 7, 1, 2, 18, 3, 4, 5, 6]), (520095711,147370536994848,[17, 1, 7, 18, 3, 4, 5, 6]), (8128479,147439273248800,[23, 1, 7, 2, 3, 4, 5, 6]), (8128479,147439273248800,[23, 18, 1, 7, 2, 3, 4, 5, 6])]
+def symbolicV0 : List St := rootsV0.flatMap (kidsL bonusV0 0x1f7c07df 0x7ffffffffffffffffffffffff 567489872400 10)
+
+def wordTapeV0 : List W := [⟨0x7df,0x7fffffffffffff,0x1f03e07c0f81f03e07c0f81f,0x7e0fc1f83f07e0,0x1f03e07c0ffe0fc1f83f07e0,0x0,0x0,0x0⟩, ⟨0x1f,0x1ffffffff,0x300600c0180300600c01803,0x1ff3fe7fc,0x300600c01803007ff3fe7fc,0x0,0x0,0x0⟩, ⟨0x7c0000,0x1fffff80000000000000,0xe01c0380700e01c0380700e0,0x1c7f8f80000000000000,0xe01c1c7f8f8e01c0380700e0,0x40100000,0x0,0x40100000⟩, ⟨0x1040041,0x3ff800000000007ff,0x1042084108210420841082104,0x37d800000000006fb,0x1042084137d904208410826fb,0x802008000,0x0,0x802008000⟩, ⟨0x2080082,0x1ffc00000ffe00000000,0x20140280500a0140280500a01,0x17f800000bfc00000000,0x2014037f900a01bfc80500a01,0x800000400,0x0,0x800000400⟩, ⟨0x8200208,0xffe00000000001ffc00000,0x480901202404809012024048,0xf6e00000000001edc00000,0x48f6e12024048091edc24048,0x40000020,0x0,0x40000020⟩, ⟨0x10400410,0x7ff0000000000000000000000,0x921242484909212424849092,0x76d0000000000000000000000,0x76d1242484909212424849092,0x2000001,0x0,0x2000001⟩, ⟨0x7c0,0x7ffffe00000000,0x1c0380700e01c0380700e01c,0x7e3fc600000000,0x1c0380700e7e3fc60700e01c,0x0,0x0,0x0⟩, ⟨0x7c001f,0x1fffff800001ffffffff,0xe31c638c718e31c638c718e3,0x1c738e000001c738e71c,0xe31c7c738e0e31c7c738e71c,0x0,0x0,0x0⟩, ⟨0x104005f,0x3ff800001ffffffff,0x10720e41c8390720e41c83907,0x37c000001be37c6f8,0x10720e41f7c10720fbe37c6f8,0x0,0x0,0x0⟩, ⟨0x820021f,0xffe00000000001ffffffff,0x4b09612c2584b09612c2584b,0xf6800000000001ed3da7b4,0x4bf6812c2584b097ed3da7b4,0x0,0x0,0x0⟩, ⟨0x7c07c0,0x1ffffffffffe00000000,0xfc1f83f07e0fc1f83f07e0fc,0x1c0f81f03e0600000000,0xfc1f9c0f81f03e063f07e0fc,0x0,0x0,0x0⟩, ⟨0x20807c2,0x1ffc007ffffe00000000,0x21d43a8750ea1d43a8750ea1d,0x1788005e2bc400000000,0x21d43b7890ede2bc48750ea1d,0x0,0x0,0x0⟩, ⟨0x1f7c07c0,0x7fffffffffffffffe00000000,0x7fcff9ff3fe7fcff9ff3fe7fc,0x300600c0180300600000000,0x300600c01803007ff3fe7fc,0x0,0x0,0x0⟩, ⟨0x1f7c001f,0x7ffffffffff800001ffffffff,0x7e3fc7f8ff1fe3fc7f8ff1fe3,0x1c0380700e0000000700e01c,0x1c0380700e7e3fc60700e01c,0x0,0x0,0x0⟩, ⟨0x1f000000,0x7ffffe0000000000000000000,0x700e01c0380700e01c0380700,0xff1fe0000000000000000000,0xff1ffc0380700e01c0380700,0x0,0x0,0x0⟩, ⟨0x1f00001f,0x7ffffe00000000001ffffffff,0x703e07c0f81f03e07c0f81f03,0xfc1f8000000000003f07e0fc,0xfc1f9c0f81f03e063f07e0fc,0x0,0x0,0x0⟩, ⟨0x1f0007c0,0x7ffffe000007ffffe00000000,0x71ce39c738e71ce39c738e71c,0xe31c6000000e31c600000000,0xe31c7c738e0e31c7c738e71c,0x0,0x0,0x0⟩, ⟨0x1f040041,0x7ffffe003ff800000000007ff,0x704e09c1382704e09c1382704,0xfb1f60007d800000000000fb,0xfb1f7c107df04e09c13820fb,0x0,0x0,0x0⟩, ⟨0x1f080082,0x7fffffffc00000ffe00000000,0x701e03c0780f01e03c0780f01,0xfe1fc3f8000001fc00000000,0xfe1fc3fb80f011fdc0780f01,0x0,0x0,0x0⟩, ⟨0x7c07df,0x1fffffffffffffffffff,0xff1fe3fc7f8ff1fe3fc7f8ff,0x1c0380700e01c0380700,0xff1ffc0380700e01c0380700,0x0,0x0,0x0⟩, ⟨0x1f7c0000,0x7ffffffffff80000000000000,0x7e0fc1f83f07e0fc1f83f07e0,0x1f03e07c0f80000000000000,0x1f03e07c0ffe0fc1f83f07e0,0x0,0x0,0x0⟩, ⟨0x87c0208,0xffffffff800001ffc00000,0xe81d03a0740e81d03a0740e8,0xe2fc5f8b800001c5c00000,0xe8e2fc5f8b8e81d1c5c740e8,0x40000000,0x0,0x40000000⟩, ⟨0x107c0410,0x7ff001fffff80000000000000,0xf21e43c8790f21e43c8790f2,0x70d001c378680000000000000,0x70d1e5c37868f21e43c8790f2,0x0,0x0,0x0⟩]
+def stockTapeV0 : List (ℕ × ℕ × List ℕ) := [(2015,602956907024,[0, 1, 2, 3, 4, 5, 6]), (2015,602956907024,[0, 7, 2, 3, 4, 5, 6]), (2015,602956907024,[0, 1, 7, 2, 3, 4, 5, 6]), (8126495,602956907024,[8, 1, 7, 3, 4, 5, 6]), (17039455,602956907024,[9, 1, 7, 2, 4, 5, 6]), (136315423,602956907024,[10, 7, 2, 3, 4, 6]), (136315423,602956907024,[10, 1, 7, 2, 3, 4, 6]), (8128448,602956907024,[11, 7, 1, 3, 4, 5, 6]), (34080706,602956907024,[12, 7, 1, 2, 3, 5, 6]), (528222144,602956907024,[13, 7, 2, 3, 4, 5, 6]), (528222144,602956907024,[13, 1, 7, 2, 3, 4, 5, 6]), (528220191,602956907024,[14, 1, 2, 3, 4, 5, 6]), (528220191,602956907024,[14, 7, 1, 2, 3, 4, 5, 6]), (2015,604031697424,[0, 1, 15, 3, 4, 5, 6]), (2015,604031697424,[0, 7, 15, 3, 4, 5, 6]), (2015,604031697424,[0, 1, 7, 15, 3, 4, 5, 6]), (520093727,604031697424,[16, 1, 7, 3, 4, 5, 6]), (520093727,604031697424,[16, 15, 7, 3, 4, 5, 6]), (520093727,604031697424,[16, 1, 15, 7, 3, 4, 5, 6]), (17039455,604031697424,[9, 7, 15, 4, 5, 6]), (17039455,604031697424,[9, 1, 7, 15, 4, 5, 6]), (136315423,604031697424,[10, 1, 7, 15, 3, 4, 6]), (520095680,604031697424,[17, 7, 1, 3, 4, 5, 6]), (520095680,604031697424,[17, 15, 1, 3, 4, 5, 6]), (520095680,604031697424,[17, 7, 15, 1, 3, 4, 5, 6]), (34080706,604031697424,[12, 1, 15, 3, 5, 6]), (34080706,604031697424,[12, 7, 1, 15, 3, 5, 6]), (520355905,604031697424,[18, 15, 1, 7, 4, 5, 6]), (520618114,604031697424,[19, 15, 1, 7, 3, 5, 6]), (528222144,604031697424,[13, 7, 15, 3, 4, 5, 6]), (528222144,604031697424,[13, 1, 7, 15, 3, 4, 5, 6]), (528220191,604031697424,[14, 1, 15, 3, 4, 5, 6]), (528220191,604031697424,[14, 7, 1, 15, 3, 4, 5, 6]), (8128479,604031697424,[20, 1, 7, 3, 4, 5, 6]), (8128479,604031697424,[20, 15, 1, 7, 3, 4, 5, 6]), (8126495,602956907024,[8, 1, 15, 3, 4, 5, 6]), (520093727,602956907024,[16, 1, 2, 3, 4, 5, 6]), (520093727,602956907024,[16, 15, 2, 3, 4, 5, 6]), (520093727,602956907024,[16, 1, 15, 2, 3, 4, 5, 6]), (17039455,602956907024,[9, 1, 2, 15, 4, 5, 6]), (136315423,602956907024,[10, 1, 2, 15, 3, 4, 6]), (528220160,602956907024,[21, 15, 1, 3, 4, 5, 6]), (142344712,602956907024,[22, 1, 15, 3, 4, 6]), (276562960,602956907024,[23, 1, 15, 3, 4, 5]), (520355905,602956907024,[18, 1, 2, 4, 5, 6]), (520355905,602956907024,[18, 15, 1, 2, 4, 5, 6]), (520618114,602956907024,[19, 15, 1, 2, 3, 5, 6]), (528222144,602956907024,[13, 2, 15, 3, 4, 5, 6]), (528222144,602956907024,[13, 1, 2, 15, 3, 4, 5, 6]), (8128479,602956907024,[20, 1, 2, 3, 4, 5, 6]), (8128479,602956907024,[20, 15, 1, 2, 3, 4, 5, 6]), (8128448,602956907024,[11, 7, 15, 3, 4, 5, 6]), (520095680,602956907024,[17, 7, 2, 3, 4, 5, 6]), (520095680,602956907024,[17, 15, 2, 3, 4, 5, 6]), (520095680,602956907024,[17, 7, 15, 2, 3, 4, 5, 6]), (34080706,602956907024,[12, 7, 2, 15, 3, 5, 6]), (528220160,602956907024,[21, 15, 7, 3, 4, 5, 6]), (276562960,602956907024,[23, 7, 15, 3, 4, 5]), (520355905,602956907024,[18, 15, 7, 2, 4, 5, 6]), (520618114,602956907024,[19, 7, 2, 3, 5, 6]), (520618114,602956907024,[19, 15, 7, 2, 3, 5, 6]), (528220191,602956907024,[14, 2, 15, 3, 4, 5, 6]), (528220191,602956907024,[14, 7, 2, 15, 3, 4, 5, 6]), (8128479,602956907024,[20, 7, 2, 3, 4, 5, 6]), (8128479,602956907024,[20, 15, 7, 2, 3, 4, 5, 6]), (2015,602956907024,[0, 1, 2, 15, 3, 4, 5, 6]), (2015,602956907024,[0, 7, 2, 15, 3, 4, 5, 6]), (2015,602956907024,[0, 1, 7, 2, 15, 3, 4, 5, 6]), (8126495,602956907024,[8, 1, 7, 15, 3, 4, 5, 6]), (520093727,602956907024,[16, 1, 7, 2, 3, 4, 5, 6]), (520093727,602956907024,[16, 15, 7, 2, 3, 4, 5, 6]), (520093727,602956907024,[16, 1, 15, 7, 2, 3, 4, 5, 6]), (17039455,602956907024,[9, 7, 2, 15, 4, 5, 6]), (17039455,602956907024,[9, 1, 7, 2, 15, 4, 5, 6]), (136315423,602956907024,[10, 7, 2, 15, 3, 4, 6]), (136315423,602956907024,[10, 1, 7, 2, 15, 3, 4, 6]), (8128448,602956907024,[11, 7, 1, 15, 3, 4, 5, 6]), (520095680,602956907024,[17, 7, 1, 2, 3, 4, 5, 6]), (520095680,602956907024,[17, 15, 1, 2, 3, 4, 5, 6]), (520095680,602956907024,[17, 7, 15, 1, 2, 3, 4, 5, 6]), (34080706,602956907024,[12, 1, 2, 15, 3, 5, 6]), (34080706,602956907024,[12, 7, 1, 2, 15, 3, 5, 6]), (528220160,602956907024,[21, 15, 1, 7, 3, 4, 5, 6]), (142344712,602956907024,[22, 1, 7, 15, 3, 4, 6]), (276562960,602956907024,[23, 1, 7, 15, 3, 4, 5]), (520355905,602956907024,[18, 1, 7, 2, 4, 5, 6]), (520355905,602956907024,[18, 15, 1, 7, 2, 4, 5, 6]), (520618114,602956907024,[19, 1, 7, 2, 3, 5, 6]), (520618114,602956907024,[19, 15, 1, 7, 2, 3, 5, 6]), (528222144,602956907024,[13, 7, 2, 15, 3, 4, 5, 6]), (528222144,602956907024,[13, 1, 7, 2, 15, 3, 4, 5, 6]), (528220191,602956907024,[14, 1, 2, 15, 3, 4, 5, 6]), (528220191,602956907024,[14, 7, 1, 2, 15, 3, 4, 5, 6]), (8128479,602956907024,[20, 1, 7, 2, 3, 4, 5, 6]), (8128479,602956907024,[20, 15, 1, 7, 2, 3, 4, 5, 6])]
 def firstV0 : List St :=
   stockTapeV0.map (fun r => ⟨r.1,r.2.1,r.2.2.map (fun i => wordTapeV0.getD i ⟨0,0,0,0,0,0,0,0⟩)⟩)
 set_option maxRecDepth 100000 in
@@ -3842,144 +4128,255 @@ set_option maxHeartbeats 0 in
 lemma firstV0_exact : symbolicV0 = firstV0 := by rfl
 
 def continuationV0 (s : St) : Bool :=
-  !noptF 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 142971416741920 10 s.ls s.pz s.ws
+  !noptF bonusV0 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 567489872400 10 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_0 : ((firstV0.drop 0).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_0 : ((firstV0.drop 0).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_4 : ((firstV0.drop 4).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_2 : ((firstV0.drop 2).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_8 : ((firstV0.drop 8).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_4 : ((firstV0.drop 4).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_12 : ((firstV0.drop 12).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_6 : ((firstV0.drop 6).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_16 : ((firstV0.drop 16).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_8 : ((firstV0.drop 8).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_20 : ((firstV0.drop 20).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_10 : ((firstV0.drop 10).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_24 : ((firstV0.drop 24).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_12 : ((firstV0.drop 12).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_28 : ((firstV0.drop 28).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_14 : ((firstV0.drop 14).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_32 : ((firstV0.drop 32).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_16 : ((firstV0.drop 16).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_36 : ((firstV0.drop 36).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_18 : ((firstV0.drop 18).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_40 : ((firstV0.drop 40).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_20 : ((firstV0.drop 20).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_44 : ((firstV0.drop 44).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_22 : ((firstV0.drop 22).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_48 : ((firstV0.drop 48).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_24 : ((firstV0.drop 24).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_52 : ((firstV0.drop 52).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_26 : ((firstV0.drop 26).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_56 : ((firstV0.drop 56).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_28 : ((firstV0.drop 28).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_60 : ((firstV0.drop 60).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_30 : ((firstV0.drop 30).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_64 : ((firstV0.drop 64).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_32 : ((firstV0.drop 32).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_68 : ((firstV0.drop 68).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_34 : ((firstV0.drop 34).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_72 : ((firstV0.drop 72).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_36 : ((firstV0.drop 36).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_76 : ((firstV0.drop 76).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_38 : ((firstV0.drop 38).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_80 : ((firstV0.drop 80).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_40 : ((firstV0.drop 40).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_84 : ((firstV0.drop 84).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_42 : ((firstV0.drop 42).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_88 : ((firstV0.drop 88).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_44 : ((firstV0.drop 44).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_92 : ((firstV0.drop 92).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_46 : ((firstV0.drop 46).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_96 : ((firstV0.drop 96).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_48 : ((firstV0.drop 48).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_100 : ((firstV0.drop 100).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_50 : ((firstV0.drop 50).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_104 : ((firstV0.drop 104).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_52 : ((firstV0.drop 52).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_108 : ((firstV0.drop 108).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_54 : ((firstV0.drop 54).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_112 : ((firstV0.drop 112).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_56 : ((firstV0.drop 56).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_116 : ((firstV0.drop 116).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_58 : ((firstV0.drop 58).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_120 : ((firstV0.drop 120).take 4).all continuationV0 = true := by decide +kernel
+lemma checkedV0_60 : ((firstV0.drop 60).take 2).all continuationV0 = true := by decide +kernel
+
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV0_124 : (firstV0.drop 124).all continuationV0 = true := by decide +kernel
+lemma checkedV0_62 : ((firstV0.drop 62).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_64 : ((firstV0.drop 64).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_66 : ((firstV0.drop 66).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_68 : ((firstV0.drop 68).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_70 : ((firstV0.drop 70).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_72 : ((firstV0.drop 72).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_74 : ((firstV0.drop 74).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_76 : ((firstV0.drop 76).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_78 : ((firstV0.drop 78).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_80 : ((firstV0.drop 80).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_82 : ((firstV0.drop 82).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_84 : ((firstV0.drop 84).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_86 : ((firstV0.drop 86).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_88 : ((firstV0.drop 88).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_90 : ((firstV0.drop 90).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_92 : ((firstV0.drop 92).take 2).all continuationV0 = true := by decide +kernel
+
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma checkedV0_94 : (firstV0.drop 94).all continuationV0 = true := by decide +kernel
 
 lemma impossibleV0 : rootsV0.all rejectedV0 = true := by
-  apply expand_refute 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 142971416741920 8
+  apply expand_refute bonusV0 0x1f7c07df 0x180c018d 0x7700652 0x7ffffffffffffffffffffffff 567489872400 8
   · decide +kernel
   · change symbolicV0.all continuationV0 = true
     rw [firstV0_exact]
-    have h124 := checkedV0_124
-    have h120 := allFromSlice continuationV0 firstV0 120 4 checkedV0_120 h124
-    have h116 := allFromSlice continuationV0 firstV0 116 4 checkedV0_116 h120
-    have h112 := allFromSlice continuationV0 firstV0 112 4 checkedV0_112 h116
-    have h108 := allFromSlice continuationV0 firstV0 108 4 checkedV0_108 h112
-    have h104 := allFromSlice continuationV0 firstV0 104 4 checkedV0_104 h108
-    have h100 := allFromSlice continuationV0 firstV0 100 4 checkedV0_100 h104
-    have h96 := allFromSlice continuationV0 firstV0 96 4 checkedV0_96 h100
-    have h92 := allFromSlice continuationV0 firstV0 92 4 checkedV0_92 h96
-    have h88 := allFromSlice continuationV0 firstV0 88 4 checkedV0_88 h92
-    have h84 := allFromSlice continuationV0 firstV0 84 4 checkedV0_84 h88
-    have h80 := allFromSlice continuationV0 firstV0 80 4 checkedV0_80 h84
-    have h76 := allFromSlice continuationV0 firstV0 76 4 checkedV0_76 h80
-    have h72 := allFromSlice continuationV0 firstV0 72 4 checkedV0_72 h76
-    have h68 := allFromSlice continuationV0 firstV0 68 4 checkedV0_68 h72
-    have h64 := allFromSlice continuationV0 firstV0 64 4 checkedV0_64 h68
-    have h60 := allFromSlice continuationV0 firstV0 60 4 checkedV0_60 h64
-    have h56 := allFromSlice continuationV0 firstV0 56 4 checkedV0_56 h60
-    have h52 := allFromSlice continuationV0 firstV0 52 4 checkedV0_52 h56
-    have h48 := allFromSlice continuationV0 firstV0 48 4 checkedV0_48 h52
-    have h44 := allFromSlice continuationV0 firstV0 44 4 checkedV0_44 h48
-    have h40 := allFromSlice continuationV0 firstV0 40 4 checkedV0_40 h44
-    have h36 := allFromSlice continuationV0 firstV0 36 4 checkedV0_36 h40
-    have h32 := allFromSlice continuationV0 firstV0 32 4 checkedV0_32 h36
-    have h28 := allFromSlice continuationV0 firstV0 28 4 checkedV0_28 h32
-    have h24 := allFromSlice continuationV0 firstV0 24 4 checkedV0_24 h28
-    have h20 := allFromSlice continuationV0 firstV0 20 4 checkedV0_20 h24
-    have h16 := allFromSlice continuationV0 firstV0 16 4 checkedV0_16 h20
-    have h12 := allFromSlice continuationV0 firstV0 12 4 checkedV0_12 h16
-    have h8 := allFromSlice continuationV0 firstV0 8 4 checkedV0_8 h12
-    have h4 := allFromSlice continuationV0 firstV0 4 4 checkedV0_4 h8
-    have h0 := allFromSlice continuationV0 firstV0 0 4 checkedV0_0 h4
+    have h94 := checkedV0_94
+    have h92 := allFromSlice continuationV0 firstV0 92 2 checkedV0_92 h94
+    have h90 := allFromSlice continuationV0 firstV0 90 2 checkedV0_90 h92
+    have h88 := allFromSlice continuationV0 firstV0 88 2 checkedV0_88 h90
+    have h86 := allFromSlice continuationV0 firstV0 86 2 checkedV0_86 h88
+    have h84 := allFromSlice continuationV0 firstV0 84 2 checkedV0_84 h86
+    have h82 := allFromSlice continuationV0 firstV0 82 2 checkedV0_82 h84
+    have h80 := allFromSlice continuationV0 firstV0 80 2 checkedV0_80 h82
+    have h78 := allFromSlice continuationV0 firstV0 78 2 checkedV0_78 h80
+    have h76 := allFromSlice continuationV0 firstV0 76 2 checkedV0_76 h78
+    have h74 := allFromSlice continuationV0 firstV0 74 2 checkedV0_74 h76
+    have h72 := allFromSlice continuationV0 firstV0 72 2 checkedV0_72 h74
+    have h70 := allFromSlice continuationV0 firstV0 70 2 checkedV0_70 h72
+    have h68 := allFromSlice continuationV0 firstV0 68 2 checkedV0_68 h70
+    have h66 := allFromSlice continuationV0 firstV0 66 2 checkedV0_66 h68
+    have h64 := allFromSlice continuationV0 firstV0 64 2 checkedV0_64 h66
+    have h62 := allFromSlice continuationV0 firstV0 62 2 checkedV0_62 h64
+    have h60 := allFromSlice continuationV0 firstV0 60 2 checkedV0_60 h62
+    have h58 := allFromSlice continuationV0 firstV0 58 2 checkedV0_58 h60
+    have h56 := allFromSlice continuationV0 firstV0 56 2 checkedV0_56 h58
+    have h54 := allFromSlice continuationV0 firstV0 54 2 checkedV0_54 h56
+    have h52 := allFromSlice continuationV0 firstV0 52 2 checkedV0_52 h54
+    have h50 := allFromSlice continuationV0 firstV0 50 2 checkedV0_50 h52
+    have h48 := allFromSlice continuationV0 firstV0 48 2 checkedV0_48 h50
+    have h46 := allFromSlice continuationV0 firstV0 46 2 checkedV0_46 h48
+    have h44 := allFromSlice continuationV0 firstV0 44 2 checkedV0_44 h46
+    have h42 := allFromSlice continuationV0 firstV0 42 2 checkedV0_42 h44
+    have h40 := allFromSlice continuationV0 firstV0 40 2 checkedV0_40 h42
+    have h38 := allFromSlice continuationV0 firstV0 38 2 checkedV0_38 h40
+    have h36 := allFromSlice continuationV0 firstV0 36 2 checkedV0_36 h38
+    have h34 := allFromSlice continuationV0 firstV0 34 2 checkedV0_34 h36
+    have h32 := allFromSlice continuationV0 firstV0 32 2 checkedV0_32 h34
+    have h30 := allFromSlice continuationV0 firstV0 30 2 checkedV0_30 h32
+    have h28 := allFromSlice continuationV0 firstV0 28 2 checkedV0_28 h30
+    have h26 := allFromSlice continuationV0 firstV0 26 2 checkedV0_26 h28
+    have h24 := allFromSlice continuationV0 firstV0 24 2 checkedV0_24 h26
+    have h22 := allFromSlice continuationV0 firstV0 22 2 checkedV0_22 h24
+    have h20 := allFromSlice continuationV0 firstV0 20 2 checkedV0_20 h22
+    have h18 := allFromSlice continuationV0 firstV0 18 2 checkedV0_18 h20
+    have h16 := allFromSlice continuationV0 firstV0 16 2 checkedV0_16 h18
+    have h14 := allFromSlice continuationV0 firstV0 14 2 checkedV0_14 h16
+    have h12 := allFromSlice continuationV0 firstV0 12 2 checkedV0_12 h14
+    have h10 := allFromSlice continuationV0 firstV0 10 2 checkedV0_10 h12
+    have h8 := allFromSlice continuationV0 firstV0 8 2 checkedV0_8 h10
+    have h6 := allFromSlice continuationV0 firstV0 6 2 checkedV0_6 h8
+    have h4 := allFromSlice continuationV0 firstV0 4 2 checkedV0_4 h6
+    have h2 := allFromSlice continuationV0 firstV0 2 2 checkedV0_2 h4
+    have h0 := allFromSlice continuationV0 firstV0 0 2 checkedV0_0 h2
     simpa only [List.drop_zero] using h0
-lemma floorV0 (fact0 : SubRefute rawV0 255591375 9) (fact1 : SubRefute rawV0 391906775 9) (fact2 : SubRefute rawV0 494143325 9) (fact3 : SubRefute rawV0 511182750 9) (fact4 : SubRefute rawV0 520095711 8) (fact5 : SubRefute rawV0 238551950 7) (fact6 : SubRefute rawV0 385877463 7) (fact7 : SubRefute rawV0 477103900 7) : SubRefute rawV0 0x1f7c07df 11 := by
-  apply prove_submat rawV0 wordsValidV0
+lemma floorV0 (fact0 : SubRefute rawV0 255591375 9) (fact1 : SubRefute rawV0 391906775 9) (fact2 : SubRefute rawV0 494143325 9) (fact3 : SubRefute rawV0 511182750 9) (fact4 : SubRefute rawV0 520095711 9) (fact5 : SubRefute rawV0 238551950 7) (fact6 : SubRefute rawV0 385877463 7) (fact7 : SubRefute rawV0 477103900 7) : SubRefute rawV0 0x1f7c07df 11 := by
+  apply prove_submat rawV0 bonusV0_good wordsValidV0
   · intro p hp
     simp only [lanesV0,List.mem_cons,List.mem_nil_iff,or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -3993,29 +4390,12 @@ lemma floorV0 (fact0 : SubRefute rawV0 255591375 9) (fact1 : SubRefute rawV0 391
     · exact fact7
   · simpa [rootsV0,rejectedV0] using impossibleV0
 
-def lanesV0d1 : List (ℕ × ℕ) := []
-def wordsV0d1 : List W := [⟨0x17,0x3ffff,0xc06030180c0603,0x3f9fc,0xc06030180ff9fc,0x0,0x0,0x0⟩,⟨0x5c0,0xffffc0000,0x30180c06030180c,0xf9fcc0000,0x30180cf9fcc180c,0x0,0x0,0x0⟩,⟨0x5c0000,0x3ffff000000000,0xc06030180c06030,0x39fcf000000000,0xc39fcf180c06030,0x0,0x0,0x0⟩,⟨0x17000000,0x7fc0000000000000,0x70381c0e070381c0,0xfc0000000000000,0xff81c0e070381c0,0x0,0x0,0x0⟩,⟨0x1040041,0x1ff0000001ff,0x1108844221108844,0x1bb0000001bb,0x11089bb2211089bb,0x0,0x0,0x0⟩,⟨0x2080082,0x3fe00007fc0000,0x205028140a050281,0x2fc00005f80000,0x206fc8140df90281,0x0,0x0,0x0⟩,⟨0x10400410,0x7fc0000000000000,0xa8542a150a8542a,0x7540000000000000,0x754542a150a8542a,0x0,0x0,0x0⟩]
-def rootsV0d1 : List St := (wordsV0d1.sublists.filter (okRoot 0x7fffffffffffffff 0 0 9)).map
-    (fun ws => ⟨0, 0 - sumC ws, ws⟩)
-def rejectedV0d1 (s : St) : Bool :=
-    !noptF 0x175c05d7 0x100c0185 0x7500452 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma wordsValidV0d1 : checkNode rawV0 0x175c05d7 0x100c0185 0x7500452 0x7fffffffffffffff 0 0 9 lanesV0d1 wordsV0d1 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma impossibleV0d1 : rootsV0d1.all rejectedV0d1 = true := by decide +kernel
-lemma floorV0d1 : SubRefute rawV0 0x175c05d7 9 := by
-  apply prove_submat rawV0 wordsValidV0d1
-  · simp [lanesV0d1]
-  · simpa [rootsV0d1,rejectedV0d1] using impossibleV0d1
-
 def lanesV0d5 : List (ℕ × ℕ) := []
 def wordsV0d5 : List W := [⟨0xe,0xfff,0x41041041,0xfbe,0x41041fbe,0x0,0x0,0x0⟩,⟨0x380,0xfff000,0x82082082,0xf7d000,0x82f7d082,0x0,0x0,0x0⟩,⟨0x380000,0x3f000000,0x30c30c30c,0x33000000,0x33330c30c,0x0,0x0,0x0⟩,⟨0xe000000,0xfc0000000,0xc30c30c30,0x3c0000000,0x3f0c30c30,0x0,0x0,0x0⟩,⟨0x2080082,0x3f03f000,0x451451451,0x2e02e000,0x46e46e451,0x0,0x0,0x0⟩,⟨0x8200208,0xfc0000fc0,0x28a28a28a,0xd40000d40,0xd4a28ad4a,0x0,0x0,0x0⟩]
 def rootsV0d5 : List St := (wordsV0d5.sublists.filter (okRoot 0xfffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV0d5 (s : St) : Bool :=
-    !noptF 0xe38038e 0x808018c 0x6300202 0xfffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0xe38038e 0x808018c 0x6300202 0xfffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV0d5 : checkNode rawV0 0xe38038e 0x808018c 0x6300202 0xfffffffff 0 0 7 lanesV0d5 wordsV0d5 = true := by decide +kernel
@@ -4023,7 +4403,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV0d5 : rootsV0d5.all rejectedV0d5 = true := by decide +kernel
 lemma floorV0d5 : SubRefute rawV0 0xe38038e 7 := by
-  apply prove_submat rawV0 wordsValidV0d5
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV0d5) wordsValidV0d5
   · simp [lanesV0d5]
   · simpa [rootsV0d5,rejectedV0d5] using impossibleV0d5
 
@@ -4032,7 +4412,7 @@ def wordsV0d6 : List W := [⟨0x17,0x3fff,0x3060c183,0x3e7c,0x3060fe7c,0x0,0x0,0
 def rootsV0d6 : List St := (wordsV0d6.sublists.filter (okRoot 0x7ffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV0d6 (s : St) : Bool :=
-    !noptF 0x170005d7 0x10000185 0x7000452 0x7ffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0x170005d7 0x10000185 0x7000452 0x7ffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV0d6 : checkNode rawV0 0x170005d7 0x10000185 0x7000452 0x7ffffffff 0 0 7 lanesV0d6 wordsV0d6 = true := by decide +kernel
@@ -4040,7 +4420,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV0d6 : rootsV0d6.all rejectedV0d6 = true := by decide +kernel
 lemma floorV0d6 : SubRefute rawV0 0x170005d7 7 := by
-  apply prove_submat rawV0 wordsValidV0d6
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV0d6) wordsValidV0d6
   · simp [lanesV0d6]
   · simpa [rootsV0d6,rejectedV0d6] using impossibleV0d6
 
@@ -4049,7 +4429,7 @@ def wordsV0d7 : List W := [⟨0x1c,0x3fff,0x10204081,0x3f7e,0x10207f7e,0x0,0x0,0
 def rootsV0d7 : List St := (wordsV0d7.sublists.filter (okRoot 0x7ffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV0d7 (s : St) : Bool :=
-    !noptF 0x1c70071c 0x1800010c 0x4700610 0x7ffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0x1c70071c 0x1800010c 0x4700610 0x7ffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV0d7 : checkNode rawV0 0x1c70071c 0x1800010c 0x4700610 0x7ffffffff 0 0 7 lanesV0d7 wordsV0d7 = true := by decide +kernel
@@ -4057,423 +4437,148 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV0d7 : rootsV0d7.all rejectedV0d7 = true := by decide +kernel
 lemma floorV0d7 : SubRefute rawV0 0x1c70071c 7 := by
-  apply prove_submat rawV0 wordsValidV0d7
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV0d7) wordsValidV0d7
   · simp [lanesV0d7]
   · simpa [rootsV0d7,rejectedV0d7] using impossibleV0d7
 
-def rawV10 : List ℕ := [63, 4032, 16515072, 1056964608, 1090785345, 2181570690, 8726282760, 17452565520]
-
-def lanesV10 : List (ℕ × ℕ) := []
-def wordsV10 : List W := [⟨0x1d,0x7ffffff,0x40201008040201,0x7fbfdfe,0x4020100ffbfdfe,0x0,0x0,0x0⟩,⟨0x740,0xff8000000,0x381c0e070381c0e,0xf88000000,0x381c0ef88381c0e,0x0,0x0,0x0⟩,⟨0x740000,0x1ff000000000,0x1c0e070381c0e070,0x18f000000000,0x1c0e18f381c0e070,0x0,0x0,0x0⟩,⟨0x1d000000,0x7fffe00000000000,0x6030180c06030180,0x1fcfe00000000000,0x1fcff80c06030180,0x0,0x0,0x0⟩,⟨0x1040041,0x1ff0000001ff,0x2090482412090482,0x17d00000017d,0x209057d41209057d,0x0,0x0,0x0⟩,⟨0x8200208,0x3fe00007fc0000,0x904824120904824,0x3b6000076c0000,0x93b6241276c4824,0x0,0x0,0x0⟩,⟨0x10400410,0x7fc0000000000000,0x1249249249249249,0x6d80000000000000,0x6d89249249249249,0x0,0x0,0x0⟩]
-def rootsV10 : List St := (wordsV10.sublists.filter (okRoot 0x7fffffffffffffff 0 0 9)).map
+def lanesE0New2284 : List (ℕ × ℕ) := []
+def wordsE0New2284 : List W := [⟨0x1c,0xff,0x11111,0xee,0x111ee,0x0,0x0,0x0⟩,⟨0x700,0xf00,0x66666,0x900,0x66966,0x0,0x0,0x0⟩,⟨0x1c000000,0xff000,0x88888,0x77000,0x77888,0x0,0x0,0x0⟩,⟨0x8000208,0xf0f0,0x22222,0xd0d0,0x2d2d2,0x0,0x0,0x0⟩,⟨0x10000410,0xf0000,0x55555,0xa0000,0xa5555,0x0,0x0,0x0⟩]
+def rootsE0New2284 : List St := (wordsE0New2284.sublists.filter (okRoot 0xfffff 0 0 6)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
+def rejectedE0New2284 (s : St) : Bool :=
+    !noptF noBonus 0x1c00071c 0x1800010c 0x4000610 0xfffff 0 6 s.ls s.pz s.ws
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma wordsValidE0New2284 : checkNode rawV0 0x1c00071c 0x1800010c 0x4000610 0xfffff 0 0 6 lanesE0New2284 wordsE0New2284 = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma impossibleE0New2284 : rootsE0New2284.all rejectedE0New2284 = true := by decide +kernel
+lemma floorE0New2284 : SubRefute rawV0 0x1c00071c 6 := by
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesE0New2284) wordsValidE0New2284
+  · simp [lanesE0New2284]
+  · simpa [rootsE0New2284,rejectedE0New2284] using impossibleE0New2284
+
+def lanesE0New3236 : List (ℕ × ℕ) := []
+def wordsE0New3236 : List W := [⟨0xd,0x3ffff,0x0,0x3ffff,0x3ffff,0x0,0x0,0x0⟩,⟨0x340,0xfc0000,0xc30c30c3,0xf00000,0xc3f030c3,0x0,0x0,0x0⟩,⟨0x340000,0x3f000000,0x30c30c30c,0x33000000,0x33330c30c,0x0,0x0,0x0⟩,⟨0xd000000,0xfc0000000,0xc30c30c30,0x3c0000000,0x3f0c30c30,0x0,0x0,0x0⟩,⟨0x1040041,0x3f00003f,0x451451451,0x2e00002e,0x46e45146e,0x0,0x0,0x0⟩,⟨0x8200208,0xfc003f000,0x28a28a28a,0xd40035000,0xd4a2b528a,0x0,0x0,0x0⟩]
+def rootsE0New3236 : List St := (wordsE0New3236.sublists.filter (okRoot 0xfffffffff 0 0 6)).map
+    (fun ws => ⟨0, 0 - sumC ws, ws⟩)
+def rejectedE0New3236 (s : St) : Bool :=
+    !noptF noBonus 0xd34034d 0x804010d 0x5300240 0xfffffffff 0 6 s.ls s.pz s.ws
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma wordsValidE0New3236 : checkNode rawV0 0xd34034d 0x804010d 0x5300240 0xfffffffff 0 0 6 lanesE0New3236 wordsE0New3236 = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma impossibleE0New3236 : rootsE0New3236.all rejectedE0New3236 = true := by decide +kernel
+lemma floorE0New3236 : SubRefute rawV0 0xd34034d 6 := by
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesE0New3236) wordsValidE0New3236
+  · simp [lanesE0New3236]
+  · simpa [rootsE0New3236,rejectedE0New3236] using impossibleE0New3236
+
+def lanesE0New3620 : List (ℕ × ℕ) := []
+def wordsE0New3620 : List W := [⟨0x7,0xfff,0x41041041,0xfbe,0x41041fbe,0x0,0x0,0x0⟩,⟨0x1c0,0xfff000,0x82082082,0xf7d000,0x82f7d082,0x0,0x0,0x0⟩,⟨0x1c0000,0xfff000000,0x104104104,0xefb000000,0xefb104104,0x0,0x0,0x0⟩,⟨0x7000000,0x0,0xe38e38e38,0x0,0xe38e38e38,0x0,0x0,0x0⟩,⟨0x1040041,0x3f00003f,0x28a28a28a,0x35000035,0x2b528a2b5,0x0,0x0,0x0⟩,⟨0x2080082,0xfc003f000,0x451451451,0xb8002e000,0xb9146e451,0x0,0x0,0x0⟩]
+def rootsE0New3620 : List St := (wordsE0New3620.sublists.filter (okRoot 0xfffffffff 0 0 6)).map
+    (fun ws => ⟨0, 0 - sumC ws, ws⟩)
+def rejectedE0New3620 (s : St) : Bool :=
+    !noptF noBonus 0x71c01c7 0xc0185 0x7100042 0xfffffffff 0 6 s.ls s.pz s.ws
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma wordsValidE0New3620 : checkNode rawV0 0x71c01c7 0xc0185 0x7100042 0xfffffffff 0 0 6 lanesE0New3620 wordsE0New3620 = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma impossibleE0New3620 : rootsE0New3620.all rejectedE0New3620 = true := by decide +kernel
+lemma floorE0New3620 : SubRefute rawV0 0x71c01c7 6 := by
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesE0New3620) wordsValidE0New3620
+  · simp [lanesE0New3620]
+  · simpa [rootsE0New3620,rejectedE0New3620] using impossibleE0New3620
+
+def lanesV0d1 : List (ℕ × ℕ) := [(385877463, 8), (119275975, 7)]
+def wordsV0d1 : List W := [⟨0x17,0x3ffff,0xc06030180c0603,0x3f9fc,0xc06030180ff9fc,0x0,0x0,0x0⟩,⟨0x5c0,0xffffc0000,0x30180c06030180c,0xf9fcc0000,0x30180cf9fcc180c,0x0,0x0,0x0⟩,⟨0x5c0000,0x3ffff000000000,0xc06030180c06030,0x39fcf000000000,0xc39fcf180c06030,0x1,0x0,0x1⟩,⟨0x17000000,0x7fc0000000000000,0x70381c0e070381c0,0xfc0000000000000,0xff81c0e070381c0,0x0,0x0,0x0⟩,⟨0x1040041,0x1ff0000001ff,0x1108844221108844,0x1bb0000001bb,0x11089bb2211089bb,0x0,0x0,0x0⟩,⟨0x2080082,0x3fe00007fc0000,0x205028140a050281,0x2fc00005f80000,0x206fc8140df90281,0x0,0x0,0x0⟩,⟨0x10400410,0x7fc0000000000000,0xa8542a150a8542a,0x7540000000000000,0x754542a150a8542a,0x20,0x0,0x20⟩]
+def rootsV0d1 : List St := (wordsV0d1.sublists.filter (okRoot 0x7fffffffffffffff 528 593 9)).map
+    (fun ws => ⟨0, 593 - sumC ws, ws⟩)
+def rejectedV0d1 (s : St) : Bool :=
+    !noptF noBonus 0x175c05d7 0x100c0185 0x7500452 0x7fffffffffffffff 528 9 s.ls s.pz s.ws
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma wordsValidV0d1 : checkNode rawV0 0x175c05d7 0x100c0185 0x7500452 0x7fffffffffffffff 528 593 9 lanesV0d1 wordsV0d1 = true := by decide +kernel
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma impossibleV0d1 : rootsV0d1.all rejectedV0d1 = true := by decide +kernel
+lemma floorV0d1 : SubRefute rawV0 0x175c05d7 9 := by
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV0d1) wordsValidV0d1
+  · intro p hp
+    simp only [lanesV0d1,List.mem_cons,List.mem_nil_iff,or_false] at hp
+    rcases hp with rfl | rfl
+    · exact floorV0d6
+    · exact floorE0New3620
+  · simpa [rootsV0d1,rejectedV0d1] using impossibleV0d1
+
+def rawV10 : List ℕ := rawV0
+
+def lanesV10 : List (ℕ × ℕ) := [(221512525, 7), (469763868, 7)]
+def wordsV10 : List W := [⟨0x1d,0x7ffffff,0x40201008040201,0x7fbfdfe,0x4020100ffbfdfe,0x0,0x0,0x0⟩,⟨0x740,0xff8000000,0x381c0e070381c0e,0xf88000000,0x381c0ef88381c0e,0x0,0x0,0x0⟩,⟨0x740000,0x1ff000000000,0x1c0e070381c0e070,0x18f000000000,0x1c0e18f381c0e070,0x20,0x0,0x20⟩,⟨0x1d000000,0x7fffe00000000000,0x6030180c06030180,0x1fcfe00000000000,0x1fcff80c06030180,0x0,0x0,0x0⟩,⟨0x1040041,0x1ff0000001ff,0x2090482412090482,0x17d00000017d,0x209057d41209057d,0x20,0x0,0x20⟩,⟨0x8200208,0x3fe00007fc0000,0x904824120904824,0x3b6000076c0000,0x93b6241276c4824,0x0,0x0,0x0⟩,⟨0x10400410,0x7fc0000000000000,0x1249249249249249,0x6d80000000000000,0x6d89249249249249,0x1,0x0,0x1⟩]
+def rootsV10 : List St := (wordsV10.sublists.filter (okRoot 0x7fffffffffffffff 528 594 9)).map
+    (fun ws => ⟨0, 594 - sumC ws, ws⟩)
 def rejectedV10 (s : St) : Bool :=
-    !noptF 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
+    !noptF noBonus 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 528 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV10 : checkNode rawV10 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 0 0 9 lanesV10 wordsV10 = true := by decide +kernel
-
-def firstV10 : List St := rootsV10.flatMap (kidsL 0x1d74075d 0x7fffffffffffffff 0 8)
-def continuationV10 (s : St) : Bool :=
-  !noptF 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 0 8 s.ls s.pz s.ws
+lemma wordsValidV10 : checkNode rawV10 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 528 594 9 lanesV10 wordsV10 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV10_0 : ((firstV10.drop 0).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_8 : ((firstV10.drop 8).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_16 : ((firstV10.drop 16).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_24 : ((firstV10.drop 24).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_32 : ((firstV10.drop 32).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_40 : ((firstV10.drop 40).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_48 : ((firstV10.drop 48).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_56 : ((firstV10.drop 56).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_64 : ((firstV10.drop 64).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_72 : ((firstV10.drop 72).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_80 : ((firstV10.drop 80).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_88 : ((firstV10.drop 88).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_96 : ((firstV10.drop 96).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_104 : ((firstV10.drop 104).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_112 : ((firstV10.drop 112).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_120 : ((firstV10.drop 120).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_128 : ((firstV10.drop 128).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_136 : ((firstV10.drop 136).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_144 : ((firstV10.drop 144).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_152 : ((firstV10.drop 152).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_160 : ((firstV10.drop 160).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_168 : ((firstV10.drop 168).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_176 : ((firstV10.drop 176).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_184 : ((firstV10.drop 184).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_192 : ((firstV10.drop 192).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_200 : ((firstV10.drop 200).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_208 : ((firstV10.drop 208).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_216 : ((firstV10.drop 216).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_224 : ((firstV10.drop 224).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_232 : ((firstV10.drop 232).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_240 : ((firstV10.drop 240).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_248 : ((firstV10.drop 248).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_256 : ((firstV10.drop 256).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_264 : ((firstV10.drop 264).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_272 : ((firstV10.drop 272).take 8).all continuationV10 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV10_280 : (firstV10.drop 280).all continuationV10 = true := by decide +kernel
-
-lemma impossibleV10 : rootsV10.all rejectedV10 = true := by
-  apply expand_refute 0x1d74075d 0x1804010d 0x5700650 0x7fffffffffffffff 0 6
-  · decide +kernel
-  · change firstV10.all continuationV10 = true
-    have h280 := checkedV10_280
-    have h272 := allFromSlice continuationV10 firstV10 272 8 checkedV10_272 h280
-    have h264 := allFromSlice continuationV10 firstV10 264 8 checkedV10_264 h272
-    have h256 := allFromSlice continuationV10 firstV10 256 8 checkedV10_256 h264
-    have h248 := allFromSlice continuationV10 firstV10 248 8 checkedV10_248 h256
-    have h240 := allFromSlice continuationV10 firstV10 240 8 checkedV10_240 h248
-    have h232 := allFromSlice continuationV10 firstV10 232 8 checkedV10_232 h240
-    have h224 := allFromSlice continuationV10 firstV10 224 8 checkedV10_224 h232
-    have h216 := allFromSlice continuationV10 firstV10 216 8 checkedV10_216 h224
-    have h208 := allFromSlice continuationV10 firstV10 208 8 checkedV10_208 h216
-    have h200 := allFromSlice continuationV10 firstV10 200 8 checkedV10_200 h208
-    have h192 := allFromSlice continuationV10 firstV10 192 8 checkedV10_192 h200
-    have h184 := allFromSlice continuationV10 firstV10 184 8 checkedV10_184 h192
-    have h176 := allFromSlice continuationV10 firstV10 176 8 checkedV10_176 h184
-    have h168 := allFromSlice continuationV10 firstV10 168 8 checkedV10_168 h176
-    have h160 := allFromSlice continuationV10 firstV10 160 8 checkedV10_160 h168
-    have h152 := allFromSlice continuationV10 firstV10 152 8 checkedV10_152 h160
-    have h144 := allFromSlice continuationV10 firstV10 144 8 checkedV10_144 h152
-    have h136 := allFromSlice continuationV10 firstV10 136 8 checkedV10_136 h144
-    have h128 := allFromSlice continuationV10 firstV10 128 8 checkedV10_128 h136
-    have h120 := allFromSlice continuationV10 firstV10 120 8 checkedV10_120 h128
-    have h112 := allFromSlice continuationV10 firstV10 112 8 checkedV10_112 h120
-    have h104 := allFromSlice continuationV10 firstV10 104 8 checkedV10_104 h112
-    have h96 := allFromSlice continuationV10 firstV10 96 8 checkedV10_96 h104
-    have h88 := allFromSlice continuationV10 firstV10 88 8 checkedV10_88 h96
-    have h80 := allFromSlice continuationV10 firstV10 80 8 checkedV10_80 h88
-    have h72 := allFromSlice continuationV10 firstV10 72 8 checkedV10_72 h80
-    have h64 := allFromSlice continuationV10 firstV10 64 8 checkedV10_64 h72
-    have h56 := allFromSlice continuationV10 firstV10 56 8 checkedV10_56 h64
-    have h48 := allFromSlice continuationV10 firstV10 48 8 checkedV10_48 h56
-    have h40 := allFromSlice continuationV10 firstV10 40 8 checkedV10_40 h48
-    have h32 := allFromSlice continuationV10 firstV10 32 8 checkedV10_32 h40
-    have h24 := allFromSlice continuationV10 firstV10 24 8 checkedV10_24 h32
-    have h16 := allFromSlice continuationV10 firstV10 16 8 checkedV10_16 h24
-    have h8 := allFromSlice continuationV10 firstV10 8 8 checkedV10_8 h16
-    have h0 := allFromSlice continuationV10 firstV10 0 8 checkedV10_0 h8
-    simpa only [List.drop_zero] using h0
+lemma impossibleV10 : rootsV10.all rejectedV10 = true := by decide +kernel
 lemma floorV10 : SubRefute rawV10 0x1d74075d 9 := by
-  apply prove_submat rawV10 wordsValidV10
-  · simp [lanesV10]
+  apply prove_submat rawV10 (noBonus_good (avM rawV10) lanesV10) wordsValidV10
+  · intro p hp
+    simp only [lanesV10,List.mem_cons,List.mem_nil_iff,or_false] at hp
+    rcases hp with rfl | rfl
+    · exact floorE0New3236
+    · exact floorE0New2284
   · simpa [rootsV10,rejectedV10] using impossibleV10
 
-def rawV11 : List ℕ := [63, 4032, 16515072, 1056964608, 1090785345, 2181570690, 8726282760, 17452565520]
+def rawV11 : List ℕ := rawV0
 
-def lanesV11 : List (ℕ × ℕ) := []
-def wordsV11 : List W := [⟨0x1e,0x3ffff,0xc06030180c0603,0x3f9fc,0xc06030180ff9fc,0x0,0x0,0x0⟩,⟨0x780,0xffffc0000,0x30180c06030180c,0xf9fcc0000,0x30180cf9fcc180c,0x0,0x0,0x0⟩,⟨0x780000,0x1ff000000000,0x1c0e070381c0e070,0x18f000000000,0x1c0e18f381c0e070,0x0,0x0,0x0⟩,⟨0x1e000000,0x7fffe00000000000,0x6030180c06030180,0x1fcfe00000000000,0x1fcff80c06030180,0x0,0x0,0x0⟩,⟨0x2080082,0x1ff007fc0000,0x205028140a050281,0x17e005f80000,0x205037e40df90281,0x0,0x0,0x0⟩,⟨0x8200208,0x3fe0000003fe00,0x904824120904824,0x3b60000003b600,0x93b62412093b624,0x0,0x0,0x0⟩,⟨0x10400410,0x7fc0000000000000,0x128944a25128944a,0x6d40000000000000,0x6d4944a25128944a,0x0,0x0,0x0⟩]
-def rootsV11 : List St := (wordsV11.sublists.filter (okRoot 0x7fffffffffffffff 0 0 9)).map
-    (fun ws => ⟨0, 0 - sumC ws, ws⟩)
+def lanesV11 : List (ℕ × ℕ) := [(238551950, 8), (469763868, 7)]
+def wordsV11 : List W := [⟨0x1e,0x3ffff,0xc06030180c0603,0x3f9fc,0xc06030180ff9fc,0x0,0x0,0x0⟩,⟨0x780,0xffffc0000,0x30180c06030180c,0xf9fcc0000,0x30180cf9fcc180c,0x0,0x0,0x0⟩,⟨0x780000,0x1ff000000000,0x1c0e070381c0e070,0x18f000000000,0x1c0e18f381c0e070,0x20,0x0,0x20⟩,⟨0x1e000000,0x7fffe00000000000,0x6030180c06030180,0x1fcfe00000000000,0x1fcff80c06030180,0x0,0x0,0x0⟩,⟨0x2080082,0x1ff007fc0000,0x205028140a050281,0x17e005f80000,0x205037e40df90281,0x20,0x0,0x20⟩,⟨0x8200208,0x3fe0000003fe00,0x904824120904824,0x3b60000003b600,0x93b62412093b624,0x0,0x0,0x0⟩,⟨0x10400410,0x7fc0000000000000,0x128944a25128944a,0x6d40000000000000,0x6d4944a25128944a,0x1,0x0,0x1⟩]
+def rootsV11 : List St := (wordsV11.sublists.filter (okRoot 0x7fffffffffffffff 528 593 9)).map
+    (fun ws => ⟨0, 593 - sumC ws, ws⟩)
 def rejectedV11 (s : St) : Bool :=
-    !noptF 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
+    !noptF noBonus 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 528 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV11 : checkNode rawV11 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 0 0 9 lanesV11 wordsV11 = true := by decide +kernel
-
-def firstV11 : List St := rootsV11.flatMap (kidsL 0x1e78079e 0x7fffffffffffffff 0 8)
-def continuationV11 (s : St) : Bool :=
-  !noptF 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 0 8 s.ls s.pz s.ws
+lemma wordsValidV11 : checkNode rawV11 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 528 593 9 lanesV11 wordsV11 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV11_0 : ((firstV11.drop 0).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_8 : ((firstV11.drop 8).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_16 : ((firstV11.drop 16).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_24 : ((firstV11.drop 24).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_32 : ((firstV11.drop 32).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_40 : ((firstV11.drop 40).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_48 : ((firstV11.drop 48).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_56 : ((firstV11.drop 56).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_64 : ((firstV11.drop 64).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_72 : ((firstV11.drop 72).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_80 : ((firstV11.drop 80).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_88 : ((firstV11.drop 88).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_96 : ((firstV11.drop 96).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_104 : ((firstV11.drop 104).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_112 : ((firstV11.drop 112).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_120 : ((firstV11.drop 120).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_128 : ((firstV11.drop 128).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_136 : ((firstV11.drop 136).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_144 : ((firstV11.drop 144).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_152 : ((firstV11.drop 152).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_160 : ((firstV11.drop 160).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_168 : ((firstV11.drop 168).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_176 : ((firstV11.drop 176).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_184 : ((firstV11.drop 184).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_192 : ((firstV11.drop 192).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_200 : ((firstV11.drop 200).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_208 : ((firstV11.drop 208).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_216 : ((firstV11.drop 216).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_224 : ((firstV11.drop 224).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_232 : ((firstV11.drop 232).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_240 : ((firstV11.drop 240).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_248 : ((firstV11.drop 248).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_256 : ((firstV11.drop 256).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_264 : ((firstV11.drop 264).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_272 : ((firstV11.drop 272).take 8).all continuationV11 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV11_280 : (firstV11.drop 280).all continuationV11 = true := by decide +kernel
-
-lemma impossibleV11 : rootsV11.all rejectedV11 = true := by
-  apply expand_refute 0x1e78079e 0x1808018c 0x6700612 0x7fffffffffffffff 0 6
-  · decide +kernel
-  · change firstV11.all continuationV11 = true
-    have h280 := checkedV11_280
-    have h272 := allFromSlice continuationV11 firstV11 272 8 checkedV11_272 h280
-    have h264 := allFromSlice continuationV11 firstV11 264 8 checkedV11_264 h272
-    have h256 := allFromSlice continuationV11 firstV11 256 8 checkedV11_256 h264
-    have h248 := allFromSlice continuationV11 firstV11 248 8 checkedV11_248 h256
-    have h240 := allFromSlice continuationV11 firstV11 240 8 checkedV11_240 h248
-    have h232 := allFromSlice continuationV11 firstV11 232 8 checkedV11_232 h240
-    have h224 := allFromSlice continuationV11 firstV11 224 8 checkedV11_224 h232
-    have h216 := allFromSlice continuationV11 firstV11 216 8 checkedV11_216 h224
-    have h208 := allFromSlice continuationV11 firstV11 208 8 checkedV11_208 h216
-    have h200 := allFromSlice continuationV11 firstV11 200 8 checkedV11_200 h208
-    have h192 := allFromSlice continuationV11 firstV11 192 8 checkedV11_192 h200
-    have h184 := allFromSlice continuationV11 firstV11 184 8 checkedV11_184 h192
-    have h176 := allFromSlice continuationV11 firstV11 176 8 checkedV11_176 h184
-    have h168 := allFromSlice continuationV11 firstV11 168 8 checkedV11_168 h176
-    have h160 := allFromSlice continuationV11 firstV11 160 8 checkedV11_160 h168
-    have h152 := allFromSlice continuationV11 firstV11 152 8 checkedV11_152 h160
-    have h144 := allFromSlice continuationV11 firstV11 144 8 checkedV11_144 h152
-    have h136 := allFromSlice continuationV11 firstV11 136 8 checkedV11_136 h144
-    have h128 := allFromSlice continuationV11 firstV11 128 8 checkedV11_128 h136
-    have h120 := allFromSlice continuationV11 firstV11 120 8 checkedV11_120 h128
-    have h112 := allFromSlice continuationV11 firstV11 112 8 checkedV11_112 h120
-    have h104 := allFromSlice continuationV11 firstV11 104 8 checkedV11_104 h112
-    have h96 := allFromSlice continuationV11 firstV11 96 8 checkedV11_96 h104
-    have h88 := allFromSlice continuationV11 firstV11 88 8 checkedV11_88 h96
-    have h80 := allFromSlice continuationV11 firstV11 80 8 checkedV11_80 h88
-    have h72 := allFromSlice continuationV11 firstV11 72 8 checkedV11_72 h80
-    have h64 := allFromSlice continuationV11 firstV11 64 8 checkedV11_64 h72
-    have h56 := allFromSlice continuationV11 firstV11 56 8 checkedV11_56 h64
-    have h48 := allFromSlice continuationV11 firstV11 48 8 checkedV11_48 h56
-    have h40 := allFromSlice continuationV11 firstV11 40 8 checkedV11_40 h48
-    have h32 := allFromSlice continuationV11 firstV11 32 8 checkedV11_32 h40
-    have h24 := allFromSlice continuationV11 firstV11 24 8 checkedV11_24 h32
-    have h16 := allFromSlice continuationV11 firstV11 16 8 checkedV11_16 h24
-    have h8 := allFromSlice continuationV11 firstV11 8 8 checkedV11_8 h16
-    have h0 := allFromSlice continuationV11 firstV11 0 8 checkedV11_0 h8
-    simpa only [List.drop_zero] using h0
+lemma impossibleV11 : rootsV11.all rejectedV11 = true := by decide +kernel
 lemma floorV11 : SubRefute rawV11 0x1e78079e 9 := by
-  apply prove_submat rawV11 wordsValidV11
-  · simp [lanesV11]
+  apply prove_submat rawV11 (noBonus_good (avM rawV11) lanesV11) wordsValidV11
+  · intro p hp
+    simp only [lanesV11,List.mem_cons,List.mem_nil_iff,or_false] at hp
+    rcases hp with rfl | rfl
+    · exact floorV0d5
+    · exact floorE0New2284
   · simpa [rootsV11,rejectedV11] using impossibleV11
 
-def rawV12 : List ℕ := [63, 4032, 16515072, 1056964608, 1090785345, 2181570690, 8726282760, 17452565520]
-
-def lanesV12 : List (ℕ × ℕ) := []
-def wordsV12 : List W := [⟨0x1f,0xffffff,0x3030303030303,0xfcfcfc,0x3030303fcfcfc,0x0,0x0,0x0⟩,⟨0x7c0,0xffff000000,0x1c1c1c1c1c1c1c,0xe3e3000000,0x1c1ce3e31c1c1c,0x0,0x0,0x0⟩,⟨0x1f000000,0xffff0000000000,0xe0e0e0e0e0e0e0,0x1f1f0000000000,0x1f1fe0e0e0e0e0,0x0,0x0,0x0⟩,⟨0x1000041,0xff,0x24242424242424,0xdb,0x242424242424db,0x0,0x0,0x0⟩,⟨0x2000082,0xff000000,0x41414141414141,0xbe000000,0x414141be414141,0x0,0x0,0x0⟩,⟨0x8000208,0xff0000ff0000,0x8080808080808,0xf70000f70000,0x8f70808f70808,0x0,0x0,0x0⟩,⟨0x10000410,0xff000000000000,0x12121212121212,0xed000000000000,0xed121212121212,0x0,0x0,0x0⟩]
-def rootsV12 : List St := (wordsV12.sublists.filter (okRoot 0xffffffffffffff 0 0 8)).map
-    (fun ws => ⟨0, 0 - sumC ws, ws⟩)
-def rejectedV12 (s : St) : Bool :=
-    !noptF 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 0 8 s.ls s.pz s.ws
+def lanesV12Strong : List (ℕ × ℕ) := [(385877463, 8), (469763868, 7)]
+def wordsV12Strong : List W := [⟨0x1f,0xffffff,0x3030303030303,0xfcfcfc,0x3030303fcfcfc,0x0,0x0,0x0⟩,⟨0x7c0,0xffff000000,0x1c1c1c1c1c1c1c,0xe3e3000000,0x1c1ce3e31c1c1c,0x0,0x0,0x0⟩,⟨0x1f000000,0xffff0000000000,0xe0e0e0e0e0e0e0,0x1f1f0000000000,0x1f1fe0e0e0e0e0,0x0,0x0,0x0⟩,⟨0x1000041,0xff,0x24242424242424,0xdb,0x242424242424db,0x20,0x0,0x20⟩,⟨0x2000082,0xff000000,0x41414141414141,0xbe000000,0x414141be414141,0x20,0x0,0x20⟩,⟨0x8000208,0xff0000ff0000,0x8080808080808,0xf70000f70000,0x8f70808f70808,0x1,0x0,0x1⟩,⟨0x10000410,0xff000000000000,0x12121212121212,0xed000000000000,0xed121212121212,0x0,0x0,0x0⟩]
+def rootsV12Strong : List St := (wordsV12Strong.sublists.filter (okRoot 0xffffffffffffff 528 593 9)).map
+    (fun ws => ⟨0, 593 - sumC ws, ws⟩)
+def rejectedV12Strong (s : St) : Bool :=
+    !noptF noBonus 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 528 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV12 : checkNode rawV12 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 0 0 8 lanesV12 wordsV12 = true := by decide +kernel
-
-def firstV12 : List St := rootsV12.flatMap (kidsL 0x1f0007df 0xffffffffffffff 0 7)
-def continuationV12 (s : St) : Bool :=
-  !noptF 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 0 7 s.ls s.pz s.ws
+lemma wordsValidV12Strong : checkNode rawV0 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 528 593 9 lanesV12Strong wordsV12Strong = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV12_0 : ((firstV12.drop 0).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_8 : ((firstV12.drop 8).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_16 : ((firstV12.drop 16).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_24 : ((firstV12.drop 24).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_32 : ((firstV12.drop 32).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_40 : ((firstV12.drop 40).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_48 : ((firstV12.drop 48).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_56 : ((firstV12.drop 56).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_64 : ((firstV12.drop 64).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_72 : ((firstV12.drop 72).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_80 : ((firstV12.drop 80).take 8).all continuationV12 = true := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma checkedV12_88 : (firstV12.drop 88).all continuationV12 = true := by decide +kernel
-
-lemma impossibleV12 : rootsV12.all rejectedV12 = true := by
-  apply expand_refute 0x1f0007df 0x1800018d 0x7000652 0xffffffffffffff 0 5
-  · decide +kernel
-  · change firstV12.all continuationV12 = true
-    have h88 := checkedV12_88
-    have h80 := allFromSlice continuationV12 firstV12 80 8 checkedV12_80 h88
-    have h72 := allFromSlice continuationV12 firstV12 72 8 checkedV12_72 h80
-    have h64 := allFromSlice continuationV12 firstV12 64 8 checkedV12_64 h72
-    have h56 := allFromSlice continuationV12 firstV12 56 8 checkedV12_56 h64
-    have h48 := allFromSlice continuationV12 firstV12 48 8 checkedV12_48 h56
-    have h40 := allFromSlice continuationV12 firstV12 40 8 checkedV12_40 h48
-    have h32 := allFromSlice continuationV12 firstV12 32 8 checkedV12_32 h40
-    have h24 := allFromSlice continuationV12 firstV12 24 8 checkedV12_24 h32
-    have h16 := allFromSlice continuationV12 firstV12 16 8 checkedV12_16 h24
-    have h8 := allFromSlice continuationV12 firstV12 8 8 checkedV12_8 h16
-    have h0 := allFromSlice continuationV12 firstV12 0 8 checkedV12_0 h8
-    simpa only [List.drop_zero] using h0
-lemma floorV12 : SubRefute rawV12 0x1f0007df 8 := by
-  apply prove_submat rawV12 wordsValidV12
-  · simp [lanesV12]
-  · simpa [rootsV12,rejectedV12] using impossibleV12
+lemma impossibleV12Strong : rootsV12Strong.all rejectedV12Strong = true := by decide +kernel
+lemma floorV12Strong : SubRefute rawV0 0x1f0007df 9 := by
+  apply prove_submat rawV0 (noBonus_good (avM rawV0) lanesV12Strong) wordsValidV12Strong
+  · intro p hp
+    simp only [lanesV12Strong,List.mem_cons,List.mem_nil_iff,or_false] at hp
+    rcases hp with rfl | rfl
+    · exact floorV0d6
+    · exact floorE0New2284
+  · simpa [rootsV12Strong,rejectedV12Strong] using impossibleV12Strong
 
 def rawV1 : List ℕ := [63, 258048, 16515072, 1056964608, 1090785345, 2181570690, 17452565520, 34905131040]
 
@@ -4482,7 +4587,7 @@ def wordsV1d0 : List W := [⟨0x31,0xfff,0x41041041,0xfbe,0x41041fbe,0x0,0x0,0x0
 def rootsV1d0 : List St := (wordsV1d0.sublists.filter (okRoot 0xfffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d0 (s : St) : Bool :=
-    !noptF 0x31c71031 0x10070021 0x21c01010 0xfffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0x31c71031 0x10070021 0x21c01010 0xfffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d0 : checkNode rawV1 0x31c71031 0x10070021 0x21c01010 0xfffffffff 0 0 7 lanesV1d0 wordsV1d0 = true := by decide +kernel
@@ -4490,7 +4595,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d0 : rootsV1d0.all rejectedV1d0 = true := by decide +kernel
 lemma floorV1d0 : SubRefute rawV1 0x31c71031 7 := by
-  apply prove_submat rawV1 wordsValidV1d0
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d0) wordsValidV1d0
   · simp [lanesV1d0]
   · simpa [rootsV1d0,rejectedV1d0] using impossibleV1d0
 
@@ -4499,7 +4604,7 @@ def wordsV1d1 : List W := [⟨0x13,0x3f,0xc30c30c3,0x3c,0xc30c30fc,0x0,0x0,0x0�
 def rootsV1d1 : List St := (wordsV1d1.sublists.filter (okRoot 0xfffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d1 (s : St) : Bool :=
-    !noptF 0x134d3013 0x100d2001 0x3401012 0xfffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0x134d3013 0x100d2001 0x3401012 0xfffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d1 : checkNode rawV1 0x134d3013 0x100d2001 0x3401012 0xfffffffff 0 0 7 lanesV1d1 wordsV1d1 = true := by decide +kernel
@@ -4507,7 +4612,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d1 : rootsV1d1.all rejectedV1d1 = true := by decide +kernel
 lemma floorV1d1 : SubRefute rawV1 0x134d3013 7 := by
-  apply prove_submat rawV1 wordsValidV1d1
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d1) wordsValidV1d1
   · simp [lanesV1d1]
   · simpa [rootsV1d1,rejectedV1d1] using impossibleV1d1
 
@@ -4516,7 +4621,7 @@ def wordsV1d2 : List W := [⟨0x23,0x3f,0x9249,0x36,0x9276,0x0,0x0,0x0⟩,⟨0x2
 def rootsV1d2 : List St := (wordsV1d2.sublists.filter (okRoot 0x3ffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d2 (s : St) : Bool :=
-    !noptF 0x8e3023 0xe2021 0x801002 0x3ffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x8e3023 0xe2021 0x801002 0x3ffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d2 : checkNode rawV1 0x8e3023 0xe2021 0x801002 0x3ffff 0 0 5 lanesV1d2 wordsV1d2 = true := by decide +kernel
@@ -4524,7 +4629,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d2 : rootsV1d2.all rejectedV1d2 = true := by decide +kernel
 lemma floorV1d2 : SubRefute rawV1 0x8e3023 5 := by
-  apply prove_submat rawV1 wordsValidV1d2
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d2) wordsValidV1d2
   · simp [lanesV1d2]
   · simpa [rootsV1d2,rejectedV1d2] using impossibleV1d2
 
@@ -4533,7 +4638,7 @@ def wordsV1d3 : List W := [⟨0x13000,0xff,0x11111,0xee,0x111ee,0x0,0x0,0x0⟩,�
 def rootsV1d3 : List St := (wordsV1d3.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d3 (s : St) : Bool :=
-    !noptF 0x134d3000 0x100d2000 0x3401000 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x134d3000 0x100d2000 0x3401000 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d3 : checkNode rawV1 0x134d3000 0x100d2000 0x3401000 0xfffff 0 0 5 lanesV1d3 wordsV1d3 = true := by decide +kernel
@@ -4541,7 +4646,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d3 : rootsV1d3.all rejectedV1d3 = true := by decide +kernel
 lemma floorV1d3 : SubRefute rawV1 0x134d3000 5 := by
-  apply prove_submat rawV1 wordsValidV1d3
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d3) wordsValidV1d3
   · simp [lanesV1d3]
   · simpa [rootsV1d3,rejectedV1d3] using impossibleV1d3
 
@@ -4550,7 +4655,7 @@ def wordsV1d4 : List W := [⟨0x31,0xff,0x11111,0xee,0x111ee,0x0,0x0,0x0⟩,⟨0
 def rootsV1d4 : List St := (wordsV1d4.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d4 (s : St) : Bool :=
-    !noptF 0x31031031 0x10030021 0x21001010 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x31031031 0x10030021 0x21001010 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d4 : checkNode rawV1 0x31031031 0x10030021 0x21001010 0xfffff 0 0 5 lanesV1d4 wordsV1d4 = true := by decide +kernel
@@ -4558,7 +4663,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d4 : rootsV1d4.all rejectedV1d4 = true := by decide +kernel
 lemma floorV1d4 : SubRefute rawV1 0x31031031 5 := by
-  apply prove_submat rawV1 wordsValidV1d4
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d4) wordsValidV1d4
   · simp [lanesV1d4]
   · simpa [rootsV1d4,rejectedV1d4] using impossibleV1d4
 
@@ -4567,7 +4672,7 @@ def wordsV1d5 : List W := [⟨0x31,0xff,0x11111,0xee,0x111ee,0x0,0x0,0x0⟩,⟨0
 def rootsV1d5 : List St := (wordsV1d5.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d5 (s : St) : Bool :=
-    !noptF 0xc71031 0x70021 0xc01010 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0xc71031 0x70021 0xc01010 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d5 : checkNode rawV1 0xc71031 0x70021 0xc01010 0xfffff 0 0 5 lanesV1d5 wordsV1d5 = true := by decide +kernel
@@ -4575,7 +4680,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d5 : rootsV1d5.all rejectedV1d5 = true := by decide +kernel
 lemma floorV1d5 : SubRefute rawV1 0xc71031 5 := by
-  apply prove_submat rawV1 wordsValidV1d5
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d5) wordsValidV1d5
   · simp [lanesV1d5]
   · simpa [rootsV1d5,rejectedV1d5] using impossibleV1d5
 
@@ -4584,7 +4689,7 @@ def wordsV1d6 : List W := [⟨0x13,0xf,0x33333,0xc,0x3333c,0x0,0x0,0x0⟩,⟨0x1
 def rootsV1d6 : List St := (wordsV1d6.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d6 (s : St) : Bool :=
-    !noptF 0x4d3013 0xd2001 0x401012 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x4d3013 0xd2001 0x401012 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d6 : checkNode rawV1 0x4d3013 0xd2001 0x401012 0xfffff 0 0 5 lanesV1d6 wordsV1d6 = true := by decide +kernel
@@ -4592,7 +4697,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d6 : rootsV1d6.all rejectedV1d6 = true := by decide +kernel
 lemma floorV1d6 : SubRefute rawV1 0x4d3013 5 := by
-  apply prove_submat rawV1 wordsValidV1d6
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d6) wordsValidV1d6
   · simp [lanesV1d6]
   · simpa [rootsV1d6,rejectedV1d6] using impossibleV1d6
 
@@ -4601,7 +4706,7 @@ def wordsV1d7 : List W := [⟨0x31000,0x3ff,0x8421,0x3de,0x87de,0x0,0x0,0x0⟩,�
 def rootsV1d7 : List St := (wordsV1d7.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d7 (s : St) : Bool :=
-    !noptF 0x31c71000 0x10070000 0x21c01000 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x31c71000 0x10070000 0x21c01000 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d7 : checkNode rawV1 0x31c71000 0x10070000 0x21c01000 0xfffff 0 0 5 lanesV1d7 wordsV1d7 = true := by decide +kernel
@@ -4609,7 +4714,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d7 : rootsV1d7.all rejectedV1d7 = true := by decide +kernel
 lemma floorV1d7 : SubRefute rawV1 0x31c71000 5 := by
-  apply prove_submat rawV1 wordsValidV1d7
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d7) wordsValidV1d7
   · simp [lanesV1d7]
   · simpa [rootsV1d7,rejectedV1d7] using impossibleV1d7
 
@@ -4618,7 +4723,7 @@ def wordsV1d8 : List W := [⟨0x31,0x3ff,0x8421,0x3de,0x87de,0x0,0x0,0x0⟩,⟨0
 def rootsV1d8 : List St := (wordsV1d8.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d8 (s : St) : Bool :=
-    !noptF 0x31c40031 0x10040021 0x21c00010 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x31c40031 0x10040021 0x21c00010 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d8 : checkNode rawV1 0x31c40031 0x10040021 0x21c00010 0xfffff 0 0 5 lanesV1d8 wordsV1d8 = true := by decide +kernel
@@ -4626,7 +4731,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d8 : rootsV1d8.all rejectedV1d8 = true := by decide +kernel
 lemma floorV1d8 : SubRefute rawV1 0x31c40031 5 := by
-  apply prove_submat rawV1 wordsValidV1d8
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d8) wordsValidV1d8
   · simp [lanesV1d8]
   · simpa [rootsV1d8,rejectedV1d8] using impossibleV1d8
 
@@ -4635,7 +4740,7 @@ def wordsV1d9 : List W := [⟨0x13,0x1f,0x18c63,0x1c,0x18c7c,0x0,0x0,0x0⟩,⟨0
 def rootsV1d9 : List St := (wordsV1d9.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d9 (s : St) : Bool :=
-    !noptF 0x134c0013 0x100c0001 0x3400012 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x134c0013 0x100c0001 0x3400012 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d9 : checkNode rawV1 0x134c0013 0x100c0001 0x3400012 0xfffff 0 0 5 lanesV1d9 wordsV1d9 = true := by decide +kernel
@@ -4643,7 +4748,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d9 : rootsV1d9.all rejectedV1d9 = true := by decide +kernel
 lemma floorV1d9 : SubRefute rawV1 0x134c0013 5 := by
-  apply prove_submat rawV1 wordsValidV1d9
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d9) wordsValidV1d9
   · simp [lanesV1d9]
   · simpa [rootsV1d9,rejectedV1d9] using impossibleV1d9
 
@@ -4652,7 +4757,7 @@ def wordsV1d10 : List W := [⟨0x13,0x1f,0x18c63,0x1c,0x18c7c,0x0,0x0,0x0⟩,⟨
 def rootsV1d10 : List St := (wordsV1d10.sublists.filter (okRoot 0xfffff 0 0 5)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d10 (s : St) : Bool :=
-    !noptF 0x13013013 0x10012001 0x3001012 0xfffff 0 5 s.ls s.pz s.ws
+    !noptF noBonus 0x13013013 0x10012001 0x3001012 0xfffff 0 5 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d10 : checkNode rawV1 0x13013013 0x10012001 0x3001012 0xfffff 0 0 5 lanesV1d10 wordsV1d10 = true := by decide +kernel
@@ -4660,7 +4765,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d10 : rootsV1d10.all rejectedV1d10 = true := by decide +kernel
 lemma floorV1d10 : SubRefute rawV1 0x13013013 5 := by
-  apply prove_submat rawV1 wordsValidV1d10
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d10) wordsValidV1d10
   · simp [lanesV1d10]
   · simpa [rootsV1d10,rejectedV1d10] using impossibleV1d10
 
@@ -4669,7 +4774,7 @@ def wordsV1d11 : List W := [⟨0x33000,0x3ffff,0x41041041,0x3efbe,0x4107efbe,0x0
 def rootsV1d11 : List St := (wordsV1d11.sublists.filter (okRoot 0xfffffffff 0 0 6)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV1d11 (s : St) : Bool :=
-    !noptF 0x33cf3000 0x100f2000 0x23c01000 0xfffffffff 0 6 s.ls s.pz s.ws
+    !noptF noBonus 0x33cf3000 0x100f2000 0x23c01000 0xfffffffff 0 6 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV1d11 : checkNode rawV1 0x33cf3000 0x100f2000 0x23c01000 0xfffffffff 0 0 6 lanesV1d11 wordsV1d11 = true := by decide +kernel
@@ -4677,363 +4782,421 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV1d11 : rootsV1d11.all rejectedV1d11 = true := by decide +kernel
 lemma floorV1d11 : SubRefute rawV1 0x33cf3000 6 := by
-  apply prove_submat rawV1 wordsValidV1d11
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1d11) wordsValidV1d11
   · simp [lanesV1d11]
   · simpa [rootsV1d11,rejectedV1d11] using impossibleV1d11
 
 def lanesV1 : List (ℕ × ℕ) := [(835129393, 8), (323825683, 8), (9318435, 6), (323825664, 6), (822284337, 6), (13045809, 6), (5058579, 6), (835129344, 6), (834928689, 6), (323747859, 6), (318844947, 6), (869216256, 7)]
-def wordsV1 : List W := [⟨0x33,0xffff,0x303030303030303,0xfcfc,0x30303030303fcfc,0x40000040000040000,0x0,0x40000040000040000⟩,⟨0x33000,0xffffff0000,0x404040404040404,0xfbfbfb0000,0x40404fbfbfb0404,0x41000000000000,0x0,0x41000000000000⟩,⟨0xcc0000,0xffff0000000000,0x1818181818181818,0xe7e70000000000,0x18e7e71818181818,0x1000000001000000,0x0,0x1000000001000000⟩,⟨0x33000000,0xff00000000000000,0xe0e0e0e0e0e0e0e0,0x1f00000000000000,0x1fe0e0e0e0e0e0e0,0x1040001000,0x0,0x1040001000⟩,⟨0x1041001,0xff00000000ff,0x2424242424242424,0xdb00000000db,0x2424db24242424db,0x0,0x0,0x0⟩,⟨0x2082002,0xff000000ff0000,0x4141414141414141,0xbe000000be0000,0x41be414141be4141,0x1040041000001,0x0,0x1040041000001⟩,⟨0x10410010,0xff000000ff000000,0xa0a0a0a0a0a0a0a,0xf5000000f5000000,0xf50a0a0af50a0a0a,0x1000,0x0,0x1000⟩,⟨0x20820020,0xff0000ff00,0x9090909090909090,0x6f00006f00,0x9090906f90906f90,0x1040001000040040,0x0,0x1040001000040040⟩]
-def rootsV1 : List St := (wordsV1.sublists.filter (okRoot 0xffffffffffffffff 2398662340505216616480 2549749958632742467681 9)).map
-    (fun ws => ⟨0, 2549749958632742467681 - sumC ws, ws⟩)
+def wordsV1 : List W := [⟨0x33,0xffff,0x181818183030303,0xfcfc,0x18181818303fcfc,0x80000800008000,0x0,0x80000800008000⟩,⟨0x33000,0x7fffff0000,0x202020204040404,0x7dfbfb0000,0x202027dfbfb0404,0x210000000000,0x0,0x210000000000⟩,⟨0xcc0000,0x7fff8000000000,0xc0c0c0c18181818,0x73f38000000000,0xc73f38c18181818,0x4000000100000,0x0,0x4000000100000⟩,⟨0x33000000,0x7f80000000000000,0x7070707060e0e0e0,0xf80000000000000,0xff0707060e0e0e0,0x42000400,0x0,0x42000400⟩,⟨0x1041001,0x7f80000000ff,0x1212121204242424,0x6d80000000db,0x12126d92042424db,0x0,0x0,0x0⟩,⟨0x2082002,0x7f800000ff0000,0x20a0a0a0a1414141,0x5f000000be0000,0x20df20a0a1be4141,0x10802100001,0x0,0x10802100001⟩,⟨0x10410010,0x7f8000007f000000,0x50505050a0a0a0a,0x7a80000075000000,0x7a850505750a0a0a,0x400,0x0,0x400⟩,⟨0x20820020,0x7f8000ff00,0x4848484850909090,0x3780006f00,0x48484837d0906f90,0x4200040008020,0x0,0x4200040008020⟩]
+def rootsV1 : List St := (wordsV1.sublists.filter (okRoot 0x7fffffffffffffff 595056260442243600 670600512256200241 9)).map
+    (fun ws => ⟨0, 670600512256200241 - sumC ws, ws⟩)
 def rejectedV1 (s : St) : Bool :=
-    !noptF 0x33cf3033 0x100f2021 0x23c01012 0xffffffffffffffff 2398662340505216616480 9 s.ls s.pz s.ws
+    !noptF noBonus 0x33cf3033 0x100f2021 0x23c01012 0x7fffffffffffffff 595056260442243600 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV1 : checkNode rawV1 0x33cf3033 0x100f2021 0x23c01012 0xffffffffffffffff 2398662340505216616480 2549749958632742467681 9 lanesV1 wordsV1 = true := by decide +kernel
+lemma wordsValidV1 : checkNode rawV1 0x33cf3033 0x100f2021 0x23c01012 0x7fffffffffffffff 595056260442243600 670600512256200241 9 lanesV1 wordsV1 = true := by decide +kernel
 
-def firstV1 : List St := rootsV1.flatMap (kidsL 0x33cf3033 0xffffffffffffffff 2398662340505216616480 8)
+def symbolicV1 : List St := rootsV1.flatMap (kidsL noBonus 0x33cf3033 0x7fffffffffffffff 595056260442243600 8)
+def wordTapeV1 : List W := [
+⟨0x33033,0x7fffffffff,0x383838387070707,0x7c78f8f8f8,0x38383fc78f8f8f8,0x0,0x0,0x0⟩,
+⟨0x33,0xffff,0x181818183030303,0xfcfc,0x18181818303fcfc,0x80000800008000,0x0,0x80000800008000⟩,
+⟨0xcc0000,0x7fff8000000000,0xc0c0c0c18181818,0x73f38000000000,0xc73f38c18181818,0x4000000100000,0x0,0x4000000100000⟩,
+⟨0x1041001,0x7f80000000ff,0x1212121204242424,0x6d80000000db,0x12126d92042424db,0x0,0x0,0x0⟩,
+⟨0x2082002,0x7f800000ff0000,0x20a0a0a0a1414141,0x5f000000be0000,0x20df20a0a1be4141,0x10802100001,0x0,0x10802100001⟩,
+⟨0x10410010,0x7f8000007f000000,0x50505050a0a0a0a,0x7a80000075000000,0x7a850505750a0a0a,0x400,0x0,0x400⟩,
+⟨0x33000,0x7fffff0000,0x202020204040404,0x7dfbfb0000,0x202027dfbfb0404,0x210000000000,0x0,0x210000000000⟩,
+⟨0xcc0033,0x7fff800000ffff,0xd8d8d8d9b1b1b1b,0x7272000000e4e4,0xdf2720d9b1be4e4,0x0,0x0,0x0⟩,
+⟨0x1041033,0x7f800000ffff,0x1393939387272727,0x6c000000d8d8,0x1393ec138727d8d8,0x0,0x0,0x0⟩,
+⟨0x10410033,0x7f8000007f00ffff,0x58585858b0b0b0b,0x7a0000007400f4f4,0x7a058585f40bf4f4,0x0,0x0,0x0⟩,
+⟨0xcf3000,0x7fffffffff0000,0xe0e0e0e1c1c1c1c,0x71f1f1e3e30000,0xe71f1f1e3e31c1c,0x0,0x0,0x0⟩,
+⟨0x1073001,0x7fffffff00ff,0x1212121204242424,0x6dedfbdb00db,0x12126dedfbdb24db,0x0,0x0,0x0⟩,
+⟨0x20b3002,0x7f807fffff0000,0x22a2a2a2a5454545,0x5d005d5aba0000,0x22dd22dd5aba4545,0x10000000000,0x0,0x10000000000⟩,
+⟨0x10433010,0x7f80007fffff0000,0x70707070e0e0e0e,0x78800078f1f10000,0x78870778f1f10e0e,0x0,0x0,0x0⟩,
+⟨0x1cc1001,0x7fff80000000ff,0x1e1e1e1e1c3c3c3c,0x61e180000000c3,0x1e61e19e1c3c3cc3,0x0,0x0,0x0⟩,
+⟨0x10cd0010,0x7fffff807f000000,0xd0d0d0d1a1a1a1a,0x72f2f28065000000,0x72f2f28d651a1a1a,0x0,0x0,0x0⟩,
+⟨0x30c3003,0x7fff8000ff00ff,0x32b2b2b2a5656565,0x4d4d00009a009a,0x32cd4d32a59a659a,0x0,0x0,0x0⟩,
+⟨0x11451011,0x7f807f807f0000ff,0x171717170e2e2e2e,0x68806880710000d1,0x68976897712e2ed1,0x0,0x0,0x0⟩,
+⟨0x12492012,0x7fff80007fff0000,0x25a5a5a5ab4b4b4b,0x5a5a000054b40000,0x5a5a25a5d4b44b4b,0x0,0x0,0x0⟩,
+⟨0x33cf3000,0x7fffffffffff0000,0x7e7e7e7e7cfcfcfc,0x181818183030000,0x18181818303fcfc,0x0,0x80000800008000,0x80000800008000⟩,
+⟨0x33cc0033,0x7fffff800000ffff,0x7dfdfdfdfbfbfbfb,0x202020000000404,0x202027dfbfb0404,0x0,0x210000000000,0x210000000000⟩,
+⟨0x33033033,0x7f80007fffffffff,0x73f3f3f3e7e7e7e7,0xc00000c18181818,0xc73f38c18181818,0x0,0x4000000100000,0x4000000100000⟩,
+⟨0x32cb2032,0x7fff807fffffff00,0x6dedededfbdbdbdb,0x1212001204242400,0x12126d92042424db,0x0,0x0,0x0⟩,
+⟨0x238e3023,0x7fffff80ffffff,0x7afafafaf5f5f5f5,0x50505000a0a0a,0x7a850505750a0a0a,0x0,0x400,0x400⟩,
+⟨0x33000000,0x7f80000000000000,0x7070707060e0e0e0,0xf80000000000000,0xff0707060e0e0e0,0x42000400,0x0,0x42000400⟩,
+⟨0x33000033,0x7f8000000000ffff,0x71f1f1f1e3e3e3e3,0xe00000000001c1c,0xe71f1f1e3e31c1c,0x0,0x0,0x0⟩,
+⟨0x33033000,0x7f80007fffff0000,0x7272727264e4e4e4,0xd80000d9b1b0000,0xdf2720d9b1be4e4,0x0,0x0,0x0⟩,
+⟨0x33041001,0x7f807f80000000ff,0x7272727264e4e4e4,0xd800d800000001b,0xdf20df264e4e41b,0x0,0x0,0x0⟩,
+⟨0x33082002,0x7fff800000ff0000,0x70f0f0f0e1e1e1e1,0xf0f0000001e0000,0xf0f70f0e11ee1e1,0x2000000,0x0,0x2000000⟩,
+⟨0xcf3033,0x7fffffffffffff,0xf8f8f8f9f1f1f1f,0x70707060e0e0e0,0xff0707060e0e0e0,0x0,0x42000400,0x42000400⟩,
+⟨0x33cc0000,0x7fffff8000000000,0x7c7c7c7c78f8f8f8,0x383838000000000,0x38383fc78f8f8f8,0x0,0x0,0x0⟩,
+⟨0x33410010,0x7f8000007f000000,0x757575756aeaeaea,0xa80000015000000,0xaf5757515eaeaea,0x400,0x0,0x400⟩,
+⟨0x1,0xff,0x0,0xff,0xff,0x80000800008000,0x0,0x80000800008000⟩,
+⟨0x1000,0x0,0x202020204040404,0x0,0x202020204040404,0x210000000000,0x0,0x210000000000⟩,
+⟨0x40000,0x7f8000000000,0x0,0x7f8000000000,0x7f8000000000,0x4000000100000,0x0,0x4000000100000⟩,
+⟨0x1000000,0x0,0x1010101000202020,0x0,0x1010101000202020,0x42000400,0x0,0x42000400⟩,
+⟨0x10000000,0x7f80000000000000,0x0,0x7f80000000000000,0x7f80000000000000,0x42000400,0x0,0x42000400⟩,
+⟨0x20820020,0x7f8000ff00,0x4848484850909090,0x3780006f00,0x48484837d0906f90,0x4200040008020,0x0,0x4200040008020⟩,
+⟨0x2082033,0x7f800000ffffff,0x21a1a1a1a3434343,0x5e000000bcbcbc,0x21de21a1a3bcbcbc,0x800000000,0x0,0x800000000⟩,
+⟨0x20833020,0x7fffffff00,0x4a4a4a4a54949494,0x35ab6b6b00,0x4a4a4a35ab6b6b94,0x200000000000,0x0,0x200000000000⟩,
+⟨0x20ce0020,0x7fffff8000ff00,0x4c4c4c4c58989898,0x33b3b380006700,0x4c33b3b3d8986798,0x4000000000000,0x0,0x4000000000000⟩,
+⟨0x21861021,0x7fff8000ffff,0x5a5a5a5a54b4b4b4,0x25a580004b4b,0x5a5a25a5d4b44b4b,0x0,0x0,0x0⟩,
+⟨0x30c30030,0x7f80007fff00ff00,0x4d4d4d4d5a9a9a9a,0x32800032a5006500,0x32cd4d32a59a659a,0x0,0x0,0x0⟩,
+⟨0x33820020,0x7f80007f8000ff00,0x7878787870f0f0f0,0x780000780000f00,0x7f87807f0f00ff0,0x40000000,0x0,0x40000000⟩,
+⟨0x20820033,0x7f8000ffff,0x49c9c9c9d3939393,0x3600006c6c,0x49c9c9b653936c6c,0x8000,0x0,0x8000⟩,
+⟨0x2cc2002,0x7fff8000ff0000,0x2cacacacb9595959,0x53530000a60000,0x2cd3532cb9a65959,0x100000,0x0,0x100000⟩,
+⟨0x10,0x0,0x101010102020202,0x0,0x101010102020202,0x80000800008400,0x0,0x80000800008400⟩,
+⟨0x10000,0x7f000000,0x0,0x7f000000,0x7f000000,0x210000000400,0x0,0x210000000400⟩,
+⟨0x400000,0x0,0x404040408080808,0x0,0x404040408080808,0x4000000100400,0x0,0x4000000100400⟩
+]
+def decodeTapeV1 (xs : List (ℕ × ℕ × List ℕ)) : List St :=
+  xs.map (fun r => ⟨r.1,r.2.1,r.2.2.map (fun i => wordTapeV1.getD i ⟨0,0,0,0,0,0,0,0⟩)⟩)
+def shardV1_0 : List St := decodeTapeV1 [(208947,597379531801152048,[0, 1, 2, 3, 4, 5]), (208947,633372079296170544,[0, 6, 2, 3, 4, 5]), (208947,597343247917435440,[0, 1, 6, 2, 3, 4, 5]), (13369395,597379531801152048,[7, 1, 6, 3, 4, 5]), (13369395,632282463271995952,[7, 2, 6, 3, 4, 5]), (13369395,596253631893260848,[7, 1, 2, 6, 3, 4, 5]), (17043507,597379531801152048,[8, 1, 6, 2, 4, 5]), (17043507,597379531801152048,[8, 1, 3, 6, 2, 4, 5]), (272695347,597379531801151024,[9, 1, 5, 6, 2, 3, 4]), (13578240,633372079296170544,[10, 6, 1, 3, 4, 5])]
+def shardV1_10 : List St := decodeTapeV1 [(13578240,632282463271995952,[10, 2, 1, 3, 4, 5]), (13578240,632246179388279344,[10, 6, 2, 1, 3, 4, 5]), (17248257,633408363179887152,[11, 3, 1, 2, 4, 5]), (17248257,633372079296170544,[11, 6, 3, 1, 2, 4, 5]), (34287618,633372079296170544,[12, 6, 1, 2, 3, 5]), (272838672,633408363179887152,[13, 1, 2, 3, 4]), (272838672,633372079296170544,[13, 6, 1, 2, 3, 4]), (272838672,633408363179886128,[13, 5, 1, 2, 3, 4]), (272838672,633372079296169520,[13, 6, 5, 1, 2, 3, 4]), (30150657,632282463271995952,[14, 2, 3, 1, 6, 4, 5])]
+def shardV1_20 : List St := decodeTapeV1 [(281870352,632282463271995952,[15, 2, 1, 6, 3, 4]), (281870352,632282463271994928,[15, 2, 5, 1, 6, 3, 4]), (51130371,633408363179887152,[16, 3, 1, 6, 2, 5]), (289738769,633408363179887152,[17, 3, 1, 6, 2, 4]), (289738769,633408363179886128,[17, 5, 1, 6, 2, 4]), (289738769,633408363179886128,[17, 3, 5, 1, 6, 2, 4]), (306782226,633408363179886128,[18, 5, 1, 6, 2, 3]), (869216256,597379531801152048,[19, 6, 2, 3, 4, 5]), (869007411,633372079296170544,[20, 1, 2, 3, 4, 5]), (855846963,632282463271995952,[21, 1, 6, 3, 4, 5])]
+def shardV1_30 : List St := decodeTapeV1 [(852172850,633408363179887152,[22, 1, 6, 2, 4, 5]), (852172850,633408363179887152,[22, 3, 1, 6, 2, 4, 5]), (596520995,633408363179886128,[23, 1, 6, 2, 3, 4]), (596520995,633408363179885104,[23, 5, 1, 6, 2, 3, 4]), (208947,598505430601745968,[0, 1, 24, 3, 4, 5]), (208947,634497978096764464,[0, 6, 24, 3, 4, 5]), (208947,598469146718029360,[0, 1, 6, 24, 3, 4, 5]), (855638067,598505430601745968,[25, 1, 6, 3, 4, 5]), (855638067,634534260873183792,[25, 24, 6, 3, 4, 5]), (855638067,598505429494448688,[25, 1, 24, 6, 3, 4, 5])]
+def shardV1_40 : List St := decodeTapeV1 [(17043507,634534261980481072,[8, 6, 24, 4, 5]), (17043507,598505430601745968,[8, 1, 6, 24, 4, 5]), (17043507,634534261980481072,[8, 3, 6, 24, 4, 5]), (17043507,598505430601745968,[8, 1, 3, 6, 24, 4, 5]), (272695347,634534261980480048,[9, 5, 6, 24, 3, 4]), (272695347,598505430601744944,[9, 1, 5, 6, 24, 3, 4]), (855846912,634497978096764464,[26, 6, 1, 3, 4, 5]), (855846912,634534260873183792,[26, 24, 1, 3, 4, 5]), (855846912,634497976989467184,[26, 6, 24, 1, 3, 4, 5]), (17248257,634497978096764464,[11, 6, 3, 1, 24, 4, 5])]
+def shardV1_50 : List St := decodeTapeV1 [(34287618,634534261980481072,[12, 1, 24, 3, 5]), (34287618,634497978096764464,[12, 6, 1, 24, 3, 5]), (272838672,634497978096764464,[13, 6, 1, 24, 3, 4]), (272838672,634497978096763440,[13, 6, 5, 1, 24, 3, 4]), (855904257,634534260873183792,[27, 24, 1, 6, 4, 5]), (855904257,634534260873183792,[27, 24, 3, 1, 6, 4, 5]), (856170498,634534260873183792,[28, 24, 1, 6, 3, 5]), (51130371,634534261980481072,[16, 3, 1, 6, 24, 5]), (289738769,634534261980481072,[17, 3, 1, 6, 24, 4]), (289738769,634534261980480048,[17, 5, 1, 6, 24, 4])]
+def shardV1_60 : List St := decodeTapeV1 [(289738769,634534261980480048,[17, 3, 5, 1, 6, 24, 4]), (306782226,634534261980480048,[18, 5, 1, 6, 24, 3]), (869216256,598505430601745968,[19, 6, 24, 3, 4, 5]), (869007411,634497978096764464,[20, 1, 24, 3, 4, 5]), (13578291,634534260873183792,[29, 1, 6, 3, 4, 5]), (852172850,634534261980481072,[22, 1, 6, 24, 4, 5]), (852172850,634534261980481072,[22, 3, 1, 6, 24, 4, 5]), (596520995,634534261980480048,[23, 1, 6, 24, 3, 4]), (13369395,597415814577571376,[7, 1, 24, 3, 4, 5]), (13369395,632318746048415280,[7, 2, 24, 3, 4, 5])]
+def shardV1_70 : List St := decodeTapeV1 [(13369395,596289914669680176,[7, 1, 2, 24, 3, 4, 5]), (855638067,597415814577571376,[25, 1, 2, 3, 4, 5]), (855638067,633444644849009200,[25, 24, 2, 3, 4, 5]), (855638067,597415813470274096,[25, 1, 24, 2, 3, 4, 5]), (17043507,597415814577571376,[8, 1, 2, 24, 4, 5]), (17043507,597415814577571376,[8, 1, 3, 2, 24, 4, 5]), (272695347,597415814577570352,[9, 1, 5, 2, 24, 3, 4]), (869007360,632318746048415280,[30, 2, 1, 3, 4, 5]), (869007360,633444644849009200,[30, 24, 1, 3, 4, 5]), (869007360,632318744941118000,[30, 2, 24, 1, 3, 4, 5])]
+def shardV1_80 : List St := decodeTapeV1 [(30150657,632318746048415280,[14, 2, 3, 1, 24, 4, 5]), (281870352,632318746048415280,[15, 2, 1, 24, 3, 4]), (281870352,632318746048414256,[15, 2, 5, 1, 24, 3, 4]), (855904257,633444645956306480,[27, 1, 2, 4, 5]), (855904257,633444644849009200,[27, 24, 1, 2, 4, 5]), (855904257,633444645956306480,[27, 3, 1, 2, 4, 5]), (855904257,633444644849009200,[27, 24, 3, 1, 2, 4, 5]), (856170498,633444644849009200,[28, 24, 1, 2, 3, 5]), (859897872,633444645956305456,[31, 5, 1, 2, 3, 4]), (51130371,633444645956306480,[16, 3, 1, 2, 24, 5])]
+def shardV1_90 : List St := decodeTapeV1 [(289738769,633444645956306480,[17, 3, 1, 2, 24, 4]), (289738769,633444645956305456,[17, 5, 1, 2, 24, 4]), (289738769,633444645956305456,[17, 3, 5, 1, 2, 24, 4]), (306782226,633444645956305456,[18, 5, 1, 2, 24, 3]), (869216256,597415814577571376,[19, 2, 24, 3, 4, 5]), (855846963,632318746048415280,[21, 1, 24, 3, 4, 5]), (13578291,633444644849009200,[29, 1, 2, 3, 4, 5]), (852172850,633444645956306480,[22, 1, 2, 24, 4, 5]), (852172850,633444645956306480,[22, 3, 1, 2, 24, 4, 5]), (596520995,633444645956305456,[23, 1, 2, 24, 3, 4])]
+def shardV1_100 : List St := decodeTapeV1 [(13578240,669400909567608368,[10, 6, 24, 3, 4, 5]), (13578240,668311293543433776,[10, 2, 24, 3, 4, 5]), (13578240,668275009659717168,[10, 6, 2, 24, 3, 4, 5]), (855846912,669400909567608368,[26, 6, 2, 3, 4, 5]), (855846912,669437192344027696,[26, 24, 2, 3, 4, 5]), (855846912,669400908460311088,[26, 6, 24, 2, 3, 4, 5]), (17248257,669400909567608368,[11, 6, 3, 2, 24, 4, 5]), (34287618,669400909567608368,[12, 6, 2, 24, 3, 5]), (272838672,669400909567608368,[13, 6, 2, 24, 3, 4]), (272838672,669400909567607344,[13, 6, 5, 2, 24, 3, 4])]
+def shardV1_110 : List St := decodeTapeV1 [(869007360,668311293543433776,[30, 2, 6, 3, 4, 5]), (869007360,669437192344027696,[30, 24, 6, 3, 4, 5]), (869007360,668311292436136496,[30, 2, 24, 6, 3, 4, 5]), (30150657,669437193451324976,[14, 3, 6, 24, 4, 5]), (30150657,668311293543433776,[14, 2, 3, 6, 24, 4, 5]), (281870352,669437193451324976,[15, 6, 24, 3, 4]), (281870352,668311293543433776,[15, 2, 6, 24, 3, 4]), (281870352,669437193451323952,[15, 5, 6, 24, 3, 4]), (281870352,668311293543432752,[15, 2, 5, 6, 24, 3, 4]), (855904257,669437192344027696,[27, 24, 6, 2, 4, 5])]
+def shardV1_120 : List St := decodeTapeV1 [(855904257,669437192344027696,[27, 24, 3, 6, 2, 4, 5]), (856170498,669437193451324976,[28, 6, 2, 3, 5]), (856170498,669437192344027696,[28, 24, 6, 2, 3, 5]), (51130371,669437193451324976,[16, 3, 6, 2, 24, 5]), (289738769,669437193451324976,[17, 3, 6, 2, 24, 4]), (289738769,669437193451323952,[17, 5, 6, 2, 24, 4]), (289738769,669437193451323952,[17, 3, 5, 6, 2, 24, 4]), (306782226,669437193451323952,[18, 5, 6, 2, 24, 3]), (869007411,669400909567608368,[20, 2, 24, 3, 4, 5]), (855846963,668311293543433776,[21, 6, 24, 3, 4, 5])]
+def shardV1_130 : List St := decodeTapeV1 [(13578291,669437192344027696,[29, 6, 2, 3, 4, 5]), (852172850,669437193451324976,[22, 6, 2, 24, 4, 5]), (852172850,669437193451324976,[22, 3, 6, 2, 24, 4, 5]), (596520995,669437193451323952,[23, 6, 2, 24, 3, 4]), (208947,597379530693854768,[0, 1, 2, 24, 3, 4, 5]), (208947,633372078188873264,[0, 6, 2, 24, 3, 4, 5]), (13369395,597379530693854768,[7, 1, 6, 24, 3, 4, 5]), (13369395,632282462164698672,[7, 2, 6, 24, 3, 4, 5]), (855638067,597379530693854768,[25, 1, 6, 2, 3, 4, 5]), (855638067,633408360965292592,[25, 24, 6, 2, 3, 4, 5])]
+def shardV1_140 : List St := decodeTapeV1 [(1,597379530693854768,[32, 3, 6, 2, 24, 4, 5]), (17043507,633408362072589872,[8, 6, 2, 24, 4, 5]), (17043507,597379530693854768,[8, 1, 6, 2, 24, 4, 5]), (17043507,633408362072589872,[8, 3, 6, 2, 24, 4, 5]), (272695347,633408362072588848,[9, 5, 6, 2, 24, 3, 4]), (13578240,633372078188873264,[10, 6, 1, 24, 3, 4, 5]), (13578240,632282462164698672,[10, 2, 1, 24, 3, 4, 5]), (855846912,633372078188873264,[26, 6, 1, 2, 3, 4, 5]), (855846912,633408360965292592,[26, 24, 1, 2, 3, 4, 5]), (4096,633372078188873264,[33, 3, 1, 2, 24, 4, 5])]
+def shardV1_150 : List St := decodeTapeV1 [(17248257,633408362072589872,[11, 3, 1, 2, 24, 4, 5]), (34287618,633408362072589872,[12, 1, 2, 24, 3, 5]), (34287618,633372078188873264,[12, 6, 1, 2, 24, 3, 5]), (272838672,633408362072589872,[13, 1, 2, 24, 3, 4]), (272838672,633372078188873264,[13, 6, 1, 2, 24, 3, 4]), (272838672,633408362072588848,[13, 5, 1, 2, 24, 3, 4]), (869007360,632282462164698672,[30, 2, 1, 6, 3, 4, 5]), (869007360,633408360965292592,[30, 24, 1, 6, 3, 4, 5]), (262144,632282462164698672,[34, 3, 1, 6, 24, 4, 5]), (30150657,633408362072589872,[14, 3, 1, 6, 24, 4, 5])]
+def shardV1_160 : List St := decodeTapeV1 [(281870352,633408362072589872,[15, 1, 6, 24, 3, 4]), (281870352,632282462164698672,[15, 2, 1, 6, 24, 3, 4]), (281870352,633408362072588848,[15, 5, 1, 6, 24, 3, 4]), (16777216,633408360965292592,[35, 3, 1, 6, 2, 4, 5]), (855904257,633408362072589872,[27, 1, 6, 2, 4, 5]), (855904257,633408360965292592,[27, 24, 1, 6, 2, 4, 5]), (855904257,633408362072589872,[27, 3, 1, 6, 2, 4, 5]), (856170498,633408362072589872,[28, 1, 6, 2, 3, 5]), (856170498,633408360965292592,[28, 24, 1, 6, 2, 3, 5]), (268435456,633408360965292592,[36, 5, 1, 6, 2, 3, 4])]
+def shardV1_170 : List St := decodeTapeV1 [(859897872,633408362072588848,[31, 5, 1, 6, 2, 3, 4]), (51130371,633408362072589872,[16, 3, 1, 6, 2, 24, 5]), (289738769,633408362072589872,[17, 3, 1, 6, 2, 24, 4]), (289738769,633408362072588848,[17, 5, 1, 6, 2, 24, 4]), (306782226,633408362072588848,[18, 5, 1, 6, 2, 24, 3]), (869216256,597379530693854768,[19, 6, 2, 24, 3, 4, 5]), (869007411,633372078188873264,[20, 1, 2, 24, 3, 4, 5]), (855846963,632282462164698672,[21, 1, 6, 24, 3, 4, 5]), (13578291,633408360965292592,[29, 1, 6, 2, 3, 4, 5]), (852172850,633408362072589872,[22, 1, 6, 2, 24, 4, 5])]
+def shardV1_180 : List St := decodeTapeV1 [(596520995,633408362072588848,[23, 1, 6, 2, 24, 3, 4]), (208947,596218446448446992,[0, 1, 2, 3, 4, 37]), (208947,632210993943465488,[0, 6, 2, 3, 4, 37]), (208947,596182162564730384,[0, 1, 6, 2, 3, 4, 37]), (13369395,596218446448446992,[7, 1, 6, 3, 4, 37]), (13369395,631121377919290896,[7, 2, 6, 3, 4, 37]), (13369395,595092546540555792,[7, 1, 2, 6, 3, 4, 37]), (17043507,596218446448446992,[8, 1, 3, 6, 2, 4, 37]), (34086963,632247277827182096,[38, 6, 2, 3, 37]), (34086963,596218446448446992,[38, 1, 6, 2, 3, 37])]
+def shardV1_190 : List St := decodeTapeV1 [(13578240,632210993943465488,[10, 6, 1, 3, 4, 37]), (13578240,631121377919290896,[10, 2, 1, 3, 4, 37]), (13578240,631085094035574288,[10, 6, 2, 1, 3, 4, 37]), (17248257,632247277827182096,[11, 3, 1, 2, 4, 37]), (17248257,632210993943465488,[11, 6, 3, 1, 2, 4, 37]), (34287618,632210993943465488,[12, 6, 1, 2, 3, 37]), (545468448,632210993943465488,[39, 6, 1, 2, 3, 4]), (30150657,631121377919290896,[14, 2, 3, 1, 6, 4, 37]), (550371360,632247277827182096,[40, 1, 6, 3, 4]), (550371360,631121377919290896,[40, 2, 1, 6, 3, 4])]
+def shardV1_200 : List St := decodeTapeV1 [(51130371,632247277827182096,[16, 3, 1, 6, 2, 37]), (562434081,632247277827182096,[41, 3, 1, 6, 2, 4]), (869216256,596218446448446992,[19, 6, 2, 3, 4, 37]), (869007411,632210993943465488,[20, 1, 2, 3, 4, 37]), (855846963,631121377919290896,[21, 1, 6, 3, 4, 37]), (852172850,632247277827182096,[22, 1, 6, 2, 4, 37]), (852172850,632247277827182096,[22, 3, 1, 6, 2, 4, 37]), (208947,597344345249040912,[0, 1, 24, 3, 4, 37]), (208947,633336892744059408,[0, 6, 24, 3, 4, 37]), (208947,597308061365324304,[0, 1, 6, 24, 3, 4, 37])]
+def shardV1_210 : List St := decodeTapeV1 [(855638067,597344345249040912,[25, 1, 6, 3, 4, 37]), (855638067,633373175520478736,[25, 24, 6, 3, 4, 37]), (855638067,597344344141743632,[25, 1, 24, 6, 3, 4, 37]), (17043507,633373176627776016,[8, 3, 6, 24, 4, 37]), (17043507,597344345249040912,[8, 1, 3, 6, 24, 4, 37]), (34086963,597344345249040912,[38, 1, 6, 24, 3, 37]), (855846912,633336892744059408,[26, 6, 1, 3, 4, 37]), (855846912,633373175520478736,[26, 24, 1, 3, 4, 37]), (855846912,633336891636762128,[26, 6, 24, 1, 3, 4, 37]), (17248257,633336892744059408,[11, 6, 3, 1, 24, 4, 37])]
+def shardV1_220 : List St := decodeTapeV1 [(34287618,633373176627776016,[12, 1, 24, 3, 37]), (34287618,633336892744059408,[12, 6, 1, 24, 3, 37]), (545468448,633336892744059408,[39, 6, 1, 24, 3, 4]), (855904257,633373175520478736,[27, 24, 3, 1, 6, 4, 37]), (51130371,633373176627776016,[16, 3, 1, 6, 24, 37]), (562434081,633373176627776016,[41, 3, 1, 6, 24, 4]), (869216256,597344345249040912,[19, 6, 24, 3, 4, 37]), (869007411,633336892744059408,[20, 1, 24, 3, 4, 37]), (13578291,633373175520478736,[29, 1, 6, 3, 4, 37]), (852172850,633373176627776016,[22, 1, 6, 24, 4, 37])]
+def shardV1_230 : List St := decodeTapeV1 [(852172850,633373176627776016,[22, 3, 1, 6, 24, 4, 37]), (13369395,596254729224866320,[7, 1, 24, 3, 4, 37]), (13369395,631157660695710224,[7, 2, 24, 3, 4, 37]), (13369395,595128829316975120,[7, 1, 2, 24, 3, 4, 37]), (855638067,596254729224866320,[25, 1, 2, 3, 4, 37]), (855638067,632283559496304144,[25, 24, 2, 3, 4, 37]), (855638067,596254728117569040,[25, 1, 24, 2, 3, 4, 37]), (17043507,596254729224866320,[8, 1, 3, 2, 24, 4, 37]), (34086963,596254729224866320,[38, 1, 2, 24, 3, 37]), (869007360,631157660695710224,[30, 2, 1, 3, 4, 37])]
+def shardV1_240 : List St := decodeTapeV1 [(869007360,632283559496304144,[30, 24, 1, 3, 4, 37]), (869007360,631157659588412944,[30, 2, 24, 1, 3, 4, 37]), (30150657,631157660695710224,[14, 2, 3, 1, 24, 4, 37]), (550371360,631157660695710224,[40, 2, 1, 24, 3, 4]), (855904257,632283560603601424,[27, 3, 1, 2, 4, 37]), (855904257,632283559496304144,[27, 24, 3, 1, 2, 4, 37]), (51130371,632283560603601424,[16, 3, 1, 2, 24, 37]), (562434081,632283560603601424,[41, 3, 1, 2, 24, 4]), (869216256,596254729224866320,[19, 2, 24, 3, 4, 37]), (855846963,631157660695710224,[21, 1, 24, 3, 4, 37])]
+def shardV1_250 : List St := decodeTapeV1 [(13578291,632283559496304144,[29, 1, 2, 3, 4, 37]), (852172850,632283560603601424,[22, 1, 2, 24, 4, 37]), (852172850,632283560603601424,[22, 3, 1, 2, 24, 4, 37]), (13578240,668239824214903312,[10, 6, 24, 3, 4, 37]), (13578240,667150208190728720,[10, 2, 24, 3, 4, 37]), (13578240,667113924307012112,[10, 6, 2, 24, 3, 4, 37]), (855846912,668239824214903312,[26, 6, 2, 3, 4, 37]), (855846912,668276106991322640,[26, 24, 2, 3, 4, 37]), (855846912,668239823107606032,[26, 6, 24, 2, 3, 4, 37]), (17248257,668239824214903312,[11, 6, 3, 2, 24, 4, 37])]
+def shardV1_260 : List St := decodeTapeV1 [(34287618,668239824214903312,[12, 6, 2, 24, 3, 37]), (545468448,668276108098619920,[39, 2, 24, 3, 4]), (545468448,668239824214903312,[39, 6, 2, 24, 3, 4]), (869007360,667150208190728720,[30, 2, 6, 3, 4, 37]), (869007360,668276106991322640,[30, 24, 6, 3, 4, 37]), (869007360,667150207083431440,[30, 2, 24, 6, 3, 4, 37]), (30150657,668276108098619920,[14, 3, 6, 24, 4, 37]), (30150657,667150208190728720,[14, 2, 3, 6, 24, 4, 37]), (550371360,667150208190728720,[40, 2, 6, 24, 3, 4]), (855904257,668276106991322640,[27, 24, 3, 6, 2, 4, 37])]
+def shardV1_270 : List St := decodeTapeV1 [(51130371,668276108098619920,[16, 3, 6, 2, 24, 37]), (562434081,668276108098619920,[41, 3, 6, 2, 24, 4]), (869007411,668239824214903312,[20, 2, 24, 3, 4, 37]), (855846963,667150208190728720,[21, 6, 24, 3, 4, 37]), (13578291,668276106991322640,[29, 6, 2, 3, 4, 37]), (852172850,668276108098619920,[22, 6, 2, 24, 4, 37]), (852172850,668276108098619920,[22, 3, 6, 2, 24, 4, 37]), (208947,596218445341149712,[0, 1, 2, 24, 3, 4, 37]), (208947,632210992836168208,[0, 6, 2, 24, 3, 4, 37]), (13369395,596218445341149712,[7, 1, 6, 24, 3, 4, 37])]
+def shardV1_280 : List St := decodeTapeV1 [(13369395,631121376811993616,[7, 2, 6, 24, 3, 4, 37]), (855638067,596218445341149712,[25, 1, 6, 2, 3, 4, 37]), (855638067,632247275612587536,[25, 24, 6, 2, 3, 4, 37]), (1,596218445341149712,[32, 3, 6, 2, 24, 4, 37]), (17043507,632247276719884816,[8, 3, 6, 2, 24, 4, 37]), (34086963,632247276719884816,[38, 6, 2, 24, 3, 37]), (34086963,596218445341149712,[38, 1, 6, 2, 24, 3, 37]), (13578240,632210992836168208,[10, 6, 1, 24, 3, 4, 37]), (13578240,631121376811993616,[10, 2, 1, 24, 3, 4, 37]), (855846912,632210992836168208,[26, 6, 1, 2, 3, 4, 37])]
+def shardV1_290 : List St := decodeTapeV1 [(855846912,632247275612587536,[26, 24, 1, 2, 3, 4, 37]), (4096,632210992836168208,[33, 3, 1, 2, 24, 4, 37]), (17248257,632247276719884816,[11, 3, 1, 2, 24, 4, 37]), (34287618,632247276719884816,[12, 1, 2, 24, 3, 37]), (34287618,632210992836168208,[12, 6, 1, 2, 24, 3, 37]), (545468448,632247276719884816,[39, 1, 2, 24, 3, 4]), (545468448,632210992836168208,[39, 6, 1, 2, 24, 3, 4]), (869007360,631121376811993616,[30, 2, 1, 6, 3, 4, 37]), (869007360,632247275612587536,[30, 24, 1, 6, 3, 4, 37]), (262144,631121376811993616,[34, 3, 1, 6, 24, 4, 37])]
+def shardV1_300 : List St := decodeTapeV1 [(30150657,632247276719884816,[14, 3, 1, 6, 24, 4, 37]), (550371360,632247276719884816,[40, 1, 6, 24, 3, 4]), (550371360,631121376811993616,[40, 2, 1, 6, 24, 3, 4]), (16777216,632247275612587536,[35, 3, 1, 6, 2, 4, 37]), (855904257,632247276719884816,[27, 3, 1, 6, 2, 4, 37]), (51130371,632247276719884816,[16, 3, 1, 6, 2, 24, 37]), (562434081,632247276719884816,[41, 3, 1, 6, 2, 24, 4]), (869216256,596218445341149712,[19, 6, 2, 24, 3, 4, 37]), (869007411,632210992836168208,[20, 1, 2, 24, 3, 4, 37]), (855846963,631121376811993616,[21, 1, 6, 24, 3, 4, 37])]
+def shardV1_310 : List St := decodeTapeV1 [(13578291,632247275612587536,[29, 1, 6, 2, 3, 4, 37]), (852172850,632247276719884816,[22, 1, 6, 2, 24, 4, 37]), (208947,596219580354415121,[0, 1, 2, 3, 5, 37]), (208947,632212127849433617,[0, 6, 2, 3, 5, 37]), (208947,596183296470698513,[0, 1, 6, 2, 3, 5, 37]), (13369395,596219580354415121,[7, 1, 6, 3, 5, 37]), (13369395,631122511825259025,[7, 2, 6, 3, 5, 37]), (13369395,595093680446523921,[7, 1, 2, 6, 3, 5, 37]), (17043507,596219580354415121,[8, 1, 3, 6, 2, 5, 37]), (272695347,596219580354415121,[9, 1, 6, 2, 3, 37])]
+def shardV1_320 : List St := decodeTapeV1 [(272695347,596219580354414097,[9, 1, 5, 6, 2, 3, 37]), (13578240,632212127849433617,[10, 6, 1, 3, 5, 37]), (13578240,631122511825259025,[10, 2, 1, 3, 5, 37]), (13578240,631086227941542417,[10, 6, 2, 1, 3, 5, 37]), (17248257,632248411733150225,[11, 3, 1, 2, 5, 37]), (17248257,632212127849433617,[11, 6, 3, 1, 2, 5, 37]), (272838672,632248411733150225,[13, 1, 2, 3, 37]), (272838672,632212127849433617,[13, 6, 1, 2, 3, 37]), (272838672,632248411733149201,[13, 5, 1, 2, 3, 37]), (272838672,632212127849432593,[13, 6, 5, 1, 2, 3, 37])]
+def shardV1_330 : List St := decodeTapeV1 [(545468448,632212127849433617,[39, 6, 1, 2, 3, 5]), (30150657,631122511825259025,[14, 2, 1, 6, 5, 37]), (30150657,631122511825259025,[14, 2, 3, 1, 6, 5, 37]), (281870352,631122511825258001,[15, 2, 5, 1, 6, 3, 37]), (289738769,632248411733150225,[17, 3, 1, 6, 2, 37]), (289738769,632248411733149201,[17, 5, 1, 6, 2, 37]), (289738769,632248411733149201,[17, 3, 5, 1, 6, 2, 37]), (562434081,632248411733150225,[41, 3, 1, 6, 2, 5]), (818085936,632248411733149201,[42, 5, 1, 6, 2, 3]), (869216256,596219580354415121,[19, 6, 2, 3, 5, 37])]
+def shardV1_340 : List St := decodeTapeV1 [(869007411,632212127849433617,[20, 1, 2, 3, 5, 37]), (855846963,631122511825259025,[21, 1, 6, 3, 5, 37]), (852172850,632248411733150225,[22, 1, 6, 2, 5, 37]), (852172850,632248411733150225,[22, 3, 1, 6, 2, 5, 37]), (596520995,632248411733149201,[23, 1, 6, 2, 3, 37]), (596520995,632248411733148177,[23, 5, 1, 6, 2, 3, 37]), (208947,597345479155009041,[0, 1, 24, 3, 5, 37]), (208947,633338026650027537,[0, 6, 24, 3, 5, 37]), (208947,597309195271292433,[0, 1, 6, 24, 3, 5, 37]), (855638067,597345479155009041,[25, 1, 6, 3, 5, 37])]
+def shardV1_350 : List St := decodeTapeV1 [(855638067,633374309426446865,[25, 24, 6, 3, 5, 37]), (855638067,597345478047711761,[25, 1, 24, 6, 3, 5, 37]), (17043507,633374310533744145,[8, 3, 6, 24, 5, 37]), (17043507,597345479155009041,[8, 1, 3, 6, 24, 5, 37]), (272695347,633374310533744145,[9, 6, 24, 3, 37]), (272695347,597345479155009041,[9, 1, 6, 24, 3, 37]), (272695347,633374310533743121,[9, 5, 6, 24, 3, 37]), (272695347,597345479155008017,[9, 1, 5, 6, 24, 3, 37]), (855846912,633338026650027537,[26, 6, 1, 3, 5, 37]), (855846912,633374309426446865,[26, 24, 1, 3, 5, 37])]
+def shardV1_360 : List St := decodeTapeV1 [(855846912,633338025542730257,[26, 6, 24, 1, 3, 5, 37]), (17248257,633338026650027537,[11, 6, 3, 1, 24, 5, 37]), (272838672,633338026650027537,[13, 6, 1, 24, 3, 37]), (272838672,633338026650026513,[13, 6, 5, 1, 24, 3, 37]), (545468448,633338026650027537,[39, 6, 1, 24, 3, 5]), (855904257,633374309426446865,[27, 24, 1, 6, 5, 37]), (855904257,633374309426446865,[27, 24, 3, 1, 6, 5, 37]), (864157728,633374310533744145,[43, 1, 6, 3, 5]), (864157728,633374309426446865,[43, 24, 1, 6, 3, 5]), (289738769,633374310533744145,[17, 3, 1, 6, 24, 37])]
+def shardV1_370 : List St := decodeTapeV1 [(289738769,633374310533743121,[17, 5, 1, 6, 24, 37]), (289738769,633374310533743121,[17, 3, 5, 1, 6, 24, 37]), (562434081,633374310533744145,[41, 3, 1, 6, 24, 5]), (818085936,633374310533743121,[42, 5, 1, 6, 24, 3]), (869216256,597345479155009041,[19, 6, 24, 3, 5, 37]), (869007411,633338026650027537,[20, 1, 24, 3, 5, 37]), (13578291,633374309426446865,[29, 1, 6, 3, 5, 37]), (852172850,633374310533744145,[22, 1, 6, 24, 5, 37]), (852172850,633374310533744145,[22, 3, 1, 6, 24, 5, 37]), (596520995,633374310533743121,[23, 1, 6, 24, 3, 37])]
+def shardV1_380 : List St := decodeTapeV1 [(13369395,596255863130834449,[7, 1, 24, 3, 5, 37]), (13369395,631158794601678353,[7, 2, 24, 3, 5, 37]), (13369395,595129963222943249,[7, 1, 2, 24, 3, 5, 37]), (855638067,596255863130834449,[25, 1, 2, 3, 5, 37]), (855638067,632284693402272273,[25, 24, 2, 3, 5, 37]), (855638067,596255862023537169,[25, 1, 24, 2, 3, 5, 37]), (17043507,596255863130834449,[8, 1, 3, 2, 24, 5, 37]), (272695347,596255863130834449,[9, 1, 2, 24, 3, 37]), (272695347,596255863130833425,[9, 1, 5, 2, 24, 3, 37]), (869007360,631158794601678353,[30, 2, 1, 3, 5, 37])]
+def shardV1_390 : List St := decodeTapeV1 [(869007360,632284693402272273,[30, 24, 1, 3, 5, 37]), (869007360,631158793494381073,[30, 2, 24, 1, 3, 5, 37]), (30150657,631158794601678353,[14, 2, 1, 24, 5, 37]), (30150657,631158794601678353,[14, 2, 3, 1, 24, 5, 37]), (281870352,631158794601677329,[15, 2, 5, 1, 24, 3, 37]), (855904257,632284694509569553,[27, 1, 2, 5, 37]), (855904257,632284693402272273,[27, 24, 1, 2, 5, 37]), (855904257,632284694509569553,[27, 3, 1, 2, 5, 37]), (855904257,632284693402272273,[27, 24, 3, 1, 2, 5, 37]), (859897872,632284694509568529,[31, 5, 1, 2, 3, 37])]
+def shardV1_400 : List St := decodeTapeV1 [(864157728,632284693402272273,[43, 24, 1, 2, 3, 5]), (289738769,632284694509569553,[17, 3, 1, 2, 24, 37]), (289738769,632284694509568529,[17, 5, 1, 2, 24, 37]), (289738769,632284694509568529,[17, 3, 5, 1, 2, 24, 37]), (562434081,632284694509569553,[41, 3, 1, 2, 24, 5]), (818085936,632284694509568529,[42, 5, 1, 2, 24, 3]), (869216256,596255863130834449,[19, 2, 24, 3, 5, 37]), (855846963,631158794601678353,[21, 1, 24, 3, 5, 37]), (13578291,632284693402272273,[29, 1, 2, 3, 5, 37]), (852172850,632284694509569553,[22, 1, 2, 24, 5, 37])]
+def shardV1_410 : List St := decodeTapeV1 [(852172850,632284694509569553,[22, 3, 1, 2, 24, 5, 37]), (596520995,632284694509568529,[23, 1, 2, 24, 3, 37]), (13578240,668240958120871441,[10, 6, 24, 3, 5, 37]), (13578240,667151342096696849,[10, 2, 24, 3, 5, 37]), (13578240,667115058212980241,[10, 6, 2, 24, 3, 5, 37]), (855846912,668240958120871441,[26, 6, 2, 3, 5, 37]), (855846912,668277240897290769,[26, 24, 2, 3, 5, 37]), (855846912,668240957013574161,[26, 6, 24, 2, 3, 5, 37]), (17248257,668240958120871441,[11, 6, 3, 2, 24, 5, 37]), (272838672,668240958120871441,[13, 6, 2, 24, 3, 37])]
+def shardV1_420 : List St := decodeTapeV1 [(272838672,668240958120870417,[13, 6, 5, 2, 24, 3, 37]), (545468448,668277242004588049,[39, 2, 24, 3, 5]), (545468448,668240958120871441,[39, 6, 2, 24, 3, 5]), (869007360,667151342096696849,[30, 2, 6, 3, 5, 37]), (869007360,668277240897290769,[30, 24, 6, 3, 5, 37]), (869007360,667151340989399569,[30, 2, 24, 6, 3, 5, 37]), (30150657,668277242004588049,[14, 6, 24, 5, 37]), (30150657,667151342096696849,[14, 2, 6, 24, 5, 37]), (30150657,668277242004588049,[14, 3, 6, 24, 5, 37]), (30150657,667151342096696849,[14, 2, 3, 6, 24, 5, 37])]
+def shardV1_430 : List St := decodeTapeV1 [(281870352,668277242004587025,[15, 5, 6, 24, 3, 37]), (281870352,667151342096695825,[15, 2, 5, 6, 24, 3, 37]), (855904257,668277240897290769,[27, 24, 6, 2, 5, 37]), (855904257,668277240897290769,[27, 24, 3, 6, 2, 5, 37]), (864157728,668277240897290769,[43, 24, 6, 2, 3, 5]), (289738769,668277242004588049,[17, 3, 6, 2, 24, 37]), (289738769,668277242004587025,[17, 5, 6, 2, 24, 37]), (289738769,668277242004587025,[17, 3, 5, 6, 2, 24, 37]), (562434081,668277242004588049,[41, 3, 6, 2, 24, 5]), (818085936,668277242004587025,[42, 5, 6, 2, 24, 3])]
+def shardV1_440 : List St := decodeTapeV1 [(869007411,668240958120871441,[20, 2, 24, 3, 5, 37]), (855846963,667151342096696849,[21, 6, 24, 3, 5, 37]), (13578291,668277240897290769,[29, 6, 2, 3, 5, 37]), (852172850,668277242004588049,[22, 6, 2, 24, 5, 37]), (852172850,668277242004588049,[22, 3, 6, 2, 24, 5, 37]), (596520995,668277242004587025,[23, 6, 2, 24, 3, 37]), (208947,596219579247117841,[0, 1, 2, 24, 3, 5, 37]), (208947,632212126742136337,[0, 6, 2, 24, 3, 5, 37]), (13369395,596219579247117841,[7, 1, 6, 24, 3, 5, 37]), (13369395,631122510717961745,[7, 2, 6, 24, 3, 5, 37])]
+def shardV1_450 : List St := decodeTapeV1 [(855638067,596219579247117841,[25, 1, 6, 2, 3, 5, 37]), (855638067,632248409518555665,[25, 24, 6, 2, 3, 5, 37]), (1,596219579247117841,[32, 3, 6, 2, 24, 5, 37]), (17043507,632248410625852945,[8, 3, 6, 2, 24, 5, 37]), (272695347,632248410625852945,[9, 6, 2, 24, 3, 37]), (272695347,596219579247117841,[9, 1, 6, 2, 24, 3, 37]), (272695347,632248410625851921,[9, 5, 6, 2, 24, 3, 37]), (13578240,632212126742136337,[10, 6, 1, 24, 3, 5, 37]), (13578240,631122510717961745,[10, 2, 1, 24, 3, 5, 37]), (855846912,632212126742136337,[26, 6, 1, 2, 3, 5, 37])]
+def shardV1_460 : List St := decodeTapeV1 [(855846912,632248409518555665,[26, 24, 1, 2, 3, 5, 37]), (4096,632212126742136337,[33, 3, 1, 2, 24, 5, 37]), (17248257,632248410625852945,[11, 3, 1, 2, 24, 5, 37]), (272838672,632248410625852945,[13, 1, 2, 24, 3, 37]), (272838672,632212126742136337,[13, 6, 1, 2, 24, 3, 37]), (272838672,632248410625851921,[13, 5, 1, 2, 24, 3, 37]), (545468448,632248410625852945,[39, 1, 2, 24, 3, 5]), (545468448,632212126742136337,[39, 6, 1, 2, 24, 3, 5]), (869007360,631122510717961745,[30, 2, 1, 6, 3, 5, 37]), (869007360,632248409518555665,[30, 24, 1, 6, 3, 5, 37])]
+def shardV1_470 : List St := decodeTapeV1 [(262144,631122510717961745,[34, 3, 1, 6, 24, 5, 37]), (30150657,632248410625852945,[14, 1, 6, 24, 5, 37]), (30150657,631122510717961745,[14, 2, 1, 6, 24, 5, 37]), (30150657,632248410625852945,[14, 3, 1, 6, 24, 5, 37]), (281870352,632248410625851921,[15, 5, 1, 6, 24, 3, 37]), (16777216,632248409518555665,[35, 3, 1, 6, 2, 5, 37]), (855904257,632248410625852945,[27, 1, 6, 2, 5, 37]), (855904257,632248409518555665,[27, 24, 1, 6, 2, 5, 37]), (855904257,632248410625852945,[27, 3, 1, 6, 2, 5, 37]), (268435456,632248409518555665,[36, 5, 1, 6, 2, 3, 37])]
+def shardV1_480 : List St := decodeTapeV1 [(859897872,632248410625851921,[31, 5, 1, 6, 2, 3, 37]), (864157728,632248410625852945,[43, 1, 6, 2, 3, 5]), (864157728,632248409518555665,[43, 24, 1, 6, 2, 3, 5]), (289738769,632248410625852945,[17, 3, 1, 6, 2, 24, 37]), (289738769,632248410625851921,[17, 5, 1, 6, 2, 24, 37]), (562434081,632248410625852945,[41, 3, 1, 6, 2, 24, 5]), (818085936,632248410625851921,[42, 5, 1, 6, 2, 24, 3]), (869216256,596219579247117841,[19, 6, 2, 24, 3, 5, 37]), (869007411,632212126742136337,[20, 1, 2, 24, 3, 5, 37]), (855846963,631122510717961745,[21, 1, 6, 24, 3, 5, 37])]
+def shardV1_490 : List St := decodeTapeV1 [(13578291,632248409518555665,[29, 1, 6, 2, 3, 5, 37]), (852172850,632248410625852945,[22, 1, 6, 2, 24, 5, 37]), (596520995,632248410625851921,[23, 1, 6, 2, 24, 3, 37]), (208947,596218446448445968,[0, 1, 2, 4, 5, 37]), (208947,632210993943464464,[0, 6, 2, 4, 5, 37]), (208947,596182162564729360,[0, 1, 6, 2, 4, 5, 37]), (13369395,596218446448445968,[7, 1, 6, 4, 5, 37]), (13369395,631121377919289872,[7, 2, 6, 4, 5, 37]), (13369395,595092546540554768,[7, 1, 2, 6, 4, 5, 37]), (272695347,596218446448444944,[9, 1, 5, 6, 2, 4, 37])]
+def shardV1_500 : List St := decodeTapeV1 [(545390643,596218446448445968,[44, 1, 6, 2, 4, 5]), (13578240,632210993943464464,[10, 6, 1, 4, 5, 37]), (13578240,631121377919289872,[10, 2, 1, 4, 5, 37]), (13578240,631085094035573264,[10, 6, 2, 1, 4, 5, 37]), (272838672,632247277827180048,[13, 5, 1, 2, 4, 37]), (272838672,632210993943463440,[13, 6, 5, 1, 2, 4, 37]), (46931970,631121377919289872,[45, 2, 1, 6, 5, 37]), (281870352,631121377919288848,[15, 2, 5, 1, 6, 4, 37]), (306782226,632247277827180048,[18, 5, 1, 6, 2, 37]), (818085936,632247277827180048,[42, 5, 1, 6, 2, 4])]
+def shardV1_510 : List St := decodeTapeV1 [(869216256,596218446448445968,[19, 6, 2, 4, 5, 37]), (869007411,632210993943464464,[20, 1, 2, 4, 5, 37]), (855846963,631121377919289872,[21, 1, 6, 4, 5, 37]), (596520995,632247277827180048,[23, 1, 6, 2, 4, 37]), (596520995,632247277827179024,[23, 5, 1, 6, 2, 4, 37]), (208947,597344345249039888,[0, 1, 24, 4, 5, 37]), (208947,633336892744058384,[0, 6, 24, 4, 5, 37]), (208947,597308061365323280,[0, 1, 6, 24, 4, 5, 37]), (855638067,597344345249039888,[25, 1, 6, 4, 5, 37]), (855638067,633373175520477712,[25, 24, 6, 4, 5, 37])]
+def shardV1_520 : List St := decodeTapeV1 [(855638067,597344344141742608,[25, 1, 24, 6, 4, 5, 37]), (272695347,633373176627773968,[9, 5, 6, 24, 4, 37]), (272695347,597344345249038864,[9, 1, 5, 6, 24, 4, 37]), (545390643,597344345249039888,[44, 1, 6, 24, 4, 5]), (855846912,633336892744058384,[26, 6, 1, 4, 5, 37]), (855846912,633373175520477712,[26, 24, 1, 4, 5, 37]), (855846912,633336891636761104,[26, 6, 24, 1, 4, 5, 37]), (272838672,633336892744057360,[13, 6, 5, 1, 24, 4, 37]), (856170498,633373175520477712,[28, 24, 1, 6, 5, 37]), (864157728,633373176627774992,[43, 1, 6, 4, 5])]
+def shardV1_530 : List St := decodeTapeV1 [(864157728,633373175520477712,[43, 24, 1, 6, 4, 5]), (306782226,633373176627773968,[18, 5, 1, 6, 24, 37]), (818085936,633373176627773968,[42, 5, 1, 6, 24, 4]), (869216256,597344345249039888,[19, 6, 24, 4, 5, 37]), (869007411,633336892744058384,[20, 1, 24, 4, 5, 37]), (13578291,633373175520477712,[29, 1, 6, 4, 5, 37]), (596520995,633373176627773968,[23, 1, 6, 24, 4, 37]), (13369395,596254729224865296,[7, 1, 24, 4, 5, 37]), (13369395,631157660695709200,[7, 2, 24, 4, 5, 37]), (13369395,595128829316974096,[7, 1, 2, 24, 4, 5, 37])]
+def shardV1_540 : List St := decodeTapeV1 [(855638067,596254729224865296,[25, 1, 2, 4, 5, 37]), (855638067,632283559496303120,[25, 24, 2, 4, 5, 37]), (855638067,596254728117568016,[25, 1, 24, 2, 4, 5, 37]), (272695347,596254729224864272,[9, 1, 5, 2, 24, 4, 37]), (545390643,632283560603600400,[44, 2, 24, 4, 5]), (545390643,596254729224865296,[44, 1, 2, 24, 4, 5]), (869007360,631157660695709200,[30, 2, 1, 4, 5, 37]), (869007360,632283559496303120,[30, 24, 1, 4, 5, 37]), (869007360,631157659588411920,[30, 2, 24, 1, 4, 5, 37]), (46931970,632283560603600400,[45, 1, 24, 5, 37])]
+def shardV1_550 : List St := decodeTapeV1 [(46931970,631157660695709200,[45, 2, 1, 24, 5, 37]), (281870352,631157660695708176,[15, 2, 5, 1, 24, 4, 37]), (856170498,632283559496303120,[28, 24, 1, 2, 5, 37]), (859897872,632283560603599376,[31, 5, 1, 2, 4, 37]), (864157728,632283559496303120,[43, 24, 1, 2, 4, 5]), (306782226,632283560603599376,[18, 5, 1, 2, 24, 37]), (818085936,632283560603599376,[42, 5, 1, 2, 24, 4]), (869216256,596254729224865296,[19, 2, 24, 4, 5, 37]), (855846963,631157660695709200,[21, 1, 24, 4, 5, 37]), (13578291,632283559496303120,[29, 1, 2, 4, 5, 37])]
+def shardV1_560 : List St := decodeTapeV1 [(596520995,632283560603599376,[23, 1, 2, 24, 4, 37]), (13578240,668239824214902288,[10, 6, 24, 4, 5, 37]), (13578240,667150208190727696,[10, 2, 24, 4, 5, 37]), (13578240,667113924307011088,[10, 6, 2, 24, 4, 5, 37]), (855846912,668239824214902288,[26, 6, 2, 4, 5, 37]), (855846912,668276106991321616,[26, 24, 2, 4, 5, 37]), (855846912,668239823107605008,[26, 6, 24, 2, 4, 5, 37]), (272838672,668239824214901264,[13, 6, 5, 2, 24, 4, 37]), (869007360,667150208190727696,[30, 2, 6, 4, 5, 37]), (869007360,668276106991321616,[30, 24, 6, 4, 5, 37])]
+def shardV1_570 : List St := decodeTapeV1 [(869007360,667150207083430416,[30, 2, 24, 6, 4, 5, 37]), (46931970,667150208190727696,[45, 2, 6, 24, 5, 37]), (281870352,668276108098617872,[15, 5, 6, 24, 4, 37]), (281870352,667150208190726672,[15, 2, 5, 6, 24, 4, 37]), (856170498,668276108098618896,[28, 6, 2, 5, 37]), (856170498,668276106991321616,[28, 24, 6, 2, 5, 37]), (864157728,668276106991321616,[43, 24, 6, 2, 4, 5]), (306782226,668276108098617872,[18, 5, 6, 2, 24, 37]), (818085936,668276108098617872,[42, 5, 6, 2, 24, 4]), (869007411,668239824214902288,[20, 2, 24, 4, 5, 37])]
+def shardV1_580 : List St := decodeTapeV1 [(855846963,667150208190727696,[21, 6, 24, 4, 5, 37]), (13578291,668276106991321616,[29, 6, 2, 4, 5, 37]), (596520995,668276108098617872,[23, 6, 2, 24, 4, 37]), (208947,596218445341148688,[0, 1, 2, 24, 4, 5, 37]), (208947,632210992836167184,[0, 6, 2, 24, 4, 5, 37]), (13369395,596218445341148688,[7, 1, 6, 24, 4, 5, 37]), (13369395,631121376811992592,[7, 2, 6, 24, 4, 5, 37]), (855638067,596218445341148688,[25, 1, 6, 2, 4, 5, 37]), (855638067,632247275612586512,[25, 24, 6, 2, 4, 5, 37]), (272695347,632247276719882768,[9, 5, 6, 2, 24, 4, 37])]
+def shardV1_590 : List St := decodeTapeV1 [(545390643,632247276719883792,[44, 6, 2, 24, 4, 5]), (545390643,596218445341148688,[44, 1, 6, 2, 24, 4, 5]), (13578240,632210992836167184,[10, 6, 1, 24, 4, 5, 37]), (13578240,631121376811992592,[10, 2, 1, 24, 4, 5, 37]), (855846912,632210992836167184,[26, 6, 1, 2, 4, 5, 37]), (855846912,632247275612586512,[26, 24, 1, 2, 4, 5, 37]), (272838672,632247276719882768,[13, 5, 1, 2, 24, 4, 37]), (869007360,631121376811992592,[30, 2, 1, 6, 4, 5, 37]), (869007360,632247275612586512,[30, 24, 1, 6, 4, 5, 37]), (46931970,632247276719883792,[45, 1, 6, 24, 5, 37])]
+def shardV1_600 : List St := decodeTapeV1 [(46931970,631121376811992592,[45, 2, 1, 6, 24, 5, 37]), (281870352,632247276719882768,[15, 5, 1, 6, 24, 4, 37]), (856170498,632247276719883792,[28, 1, 6, 2, 5, 37]), (856170498,632247275612586512,[28, 24, 1, 6, 2, 5, 37]), (268435456,632247275612586512,[36, 5, 1, 6, 2, 4, 37]), (859897872,632247276719882768,[31, 5, 1, 6, 2, 4, 37]), (864157728,632247276719883792,[43, 1, 6, 2, 4, 5]), (864157728,632247275612586512,[43, 24, 1, 6, 2, 4, 5]), (306782226,632247276719882768,[18, 5, 1, 6, 2, 24, 37]), (818085936,632247276719882768,[42, 5, 1, 6, 2, 24, 4])]
+def shardV1_610 : List St := decodeTapeV1 [(869216256,596218445341148688,[19, 6, 2, 24, 4, 5, 37]), (869007411,632210992836167184,[20, 1, 2, 24, 4, 5, 37]), (855846963,631121376811992592,[21, 1, 6, 24, 4, 5, 37]), (13578291,632247275612586512,[29, 1, 6, 2, 4, 5, 37]), (596520995,632247276719882768,[23, 1, 6, 2, 24, 4, 37]), (208947,596218446448445968,[0, 1, 2, 3, 4, 5, 37]), (208947,632210993943464464,[0, 6, 2, 3, 4, 5, 37]), (13369395,596218446448445968,[7, 1, 6, 3, 4, 5, 37]), (13369395,631121377919289872,[7, 2, 6, 3, 4, 5, 37]), (13369395,595092546540554768,[7, 1, 2, 6, 3, 4, 5, 37])]
+def shardV1_620 : List St := decodeTapeV1 [(17043507,596218446448445968,[8, 1, 6, 2, 4, 5, 37]), (34086963,632247277827181072,[38, 6, 2, 3, 5, 37]), (34086963,596218446448445968,[38, 1, 6, 2, 3, 5, 37]), (272695347,596218446448445968,[9, 1, 6, 2, 3, 4, 37]), (545390643,596218446448445968,[44, 1, 6, 2, 3, 4, 5]), (13578240,632210993943464464,[10, 6, 1, 3, 4, 5, 37]), (13578240,631121377919289872,[10, 2, 1, 3, 4, 5, 37]), (17248257,632247277827181072,[11, 1, 2, 4, 5, 37]), (17248257,632210993943464464,[11, 6, 1, 2, 4, 5, 37]), (17248257,632247277827181072,[11, 3, 1, 2, 4, 5, 37])]
+def shardV1_630 : List St := decodeTapeV1 [(34287618,632210993943464464,[12, 6, 1, 2, 3, 5, 37]), (272838672,632247277827181072,[13, 1, 2, 3, 4, 37]), (272838672,632210993943464464,[13, 6, 1, 2, 3, 4, 37]), (272838672,632247277827180048,[13, 5, 1, 2, 3, 4, 37]), (545468448,632210993943464464,[39, 6, 1, 2, 3, 4, 5]), (30150657,631121377919289872,[14, 2, 1, 6, 4, 5, 37]), (46931970,631121377919289872,[45, 2, 1, 6, 3, 5, 37]), (281870352,631121377919289872,[15, 2, 1, 6, 3, 4, 37]), (550371360,632247277827181072,[40, 1, 6, 3, 4, 5]), (550371360,631121377919289872,[40, 2, 1, 6, 3, 4, 5])]
+def shardV1_640 : List St := decodeTapeV1 [(51130371,632247277827181072,[16, 3, 1, 6, 2, 5, 37]), (289738769,632247277827181072,[17, 3, 1, 6, 2, 4, 37]), (289738769,632247277827180048,[17, 5, 1, 6, 2, 4, 37]), (562434081,632247277827181072,[41, 3, 1, 6, 2, 4, 5]), (306782226,632247277827180048,[18, 5, 1, 6, 2, 3, 37]), (818085936,632247277827180048,[42, 5, 1, 6, 2, 3, 4]), (869216256,596218446448445968,[19, 6, 2, 3, 4, 5, 37]), (869007411,632210993943464464,[20, 1, 2, 3, 4, 5, 37]), (855846963,631121377919289872,[21, 1, 6, 3, 4, 5, 37]), (852172850,632247277827181072,[22, 1, 6, 2, 4, 5, 37])]
+def shardV1_650 : List St := decodeTapeV1 [(596520995,632247277827180048,[23, 1, 6, 2, 3, 4, 37]), (208947,597344345249039888,[0, 1, 24, 3, 4, 5, 37]), (208947,633336892744058384,[0, 6, 24, 3, 4, 5, 37]), (855638067,597344345249039888,[25, 1, 6, 3, 4, 5, 37]), (855638067,633373175520477712,[25, 24, 6, 3, 4, 5, 37]), (17043507,633373176627774992,[8, 6, 24, 4, 5, 37]), (17043507,597344345249039888,[8, 1, 6, 24, 4, 5, 37]), (17043507,633373176627774992,[8, 3, 6, 24, 4, 5, 37]), (34086963,597344345249039888,[38, 1, 6, 24, 3, 5, 37]), (272695347,633373176627774992,[9, 6, 24, 3, 4, 37])]
+def shardV1_660 : List St := decodeTapeV1 [(272695347,597344345249039888,[9, 1, 6, 24, 3, 4, 37]), (272695347,633373176627773968,[9, 5, 6, 24, 3, 4, 37]), (545390643,597344345249039888,[44, 1, 6, 24, 3, 4, 5]), (855846912,633336892744058384,[26, 6, 1, 3, 4, 5, 37]), (855846912,633373175520477712,[26, 24, 1, 3, 4, 5, 37]), (17248257,633336892744058384,[11, 6, 1, 24, 4, 5, 37]), (34287618,633373176627774992,[12, 1, 24, 3, 5, 37]), (34287618,633336892744058384,[12, 6, 1, 24, 3, 5, 37]), (272838672,633336892744058384,[13, 6, 1, 24, 3, 4, 37]), (545468448,633336892744058384,[39, 6, 1, 24, 3, 4, 5])]
+def shardV1_670 : List St := decodeTapeV1 [(855904257,633373175520477712,[27, 24, 1, 6, 4, 5, 37]), (856170498,633373175520477712,[28, 24, 1, 6, 3, 5, 37]), (859897872,633373175520477712,[31, 24, 1, 6, 3, 4, 37]), (864157728,633373176627774992,[43, 1, 6, 3, 4, 5]), (864157728,633373175520477712,[43, 24, 1, 6, 3, 4, 5]), (51130371,633373176627774992,[16, 3, 1, 6, 24, 5, 37]), (289738769,633373176627774992,[17, 3, 1, 6, 24, 4, 37]), (289738769,633373176627773968,[17, 5, 1, 6, 24, 4, 37]), (562434081,633373176627774992,[41, 3, 1, 6, 24, 4, 5]), (306782226,633373176627773968,[18, 5, 1, 6, 24, 3, 37])]
+def shardV1_680 : List St := decodeTapeV1 [(818085936,633373176627773968,[42, 5, 1, 6, 24, 3, 4]), (869216256,597344345249039888,[19, 6, 24, 3, 4, 5, 37]), (869007411,633336892744058384,[20, 1, 24, 3, 4, 5, 37]), (13578291,633373175520477712,[29, 1, 6, 3, 4, 5, 37]), (852172850,633373176627774992,[22, 1, 6, 24, 4, 5, 37]), (596520995,633373176627773968,[23, 1, 6, 24, 3, 4, 37]), (13369395,596254729224865296,[7, 1, 24, 3, 4, 5, 37]), (13369395,631157660695709200,[7, 2, 24, 3, 4, 5, 37]), (13369395,595128829316974096,[7, 1, 2, 24, 3, 4, 5, 37]), (855638067,596254729224865296,[25, 1, 2, 3, 4, 5, 37])]
+def shardV1_690 : List St := decodeTapeV1 [(855638067,632283559496303120,[25, 24, 2, 3, 4, 5, 37]), (17043507,596254729224865296,[8, 1, 2, 24, 4, 5, 37]), (34086963,596254729224865296,[38, 1, 2, 24, 3, 5, 37]), (272695347,596254729224865296,[9, 1, 2, 24, 3, 4, 37]), (545390643,632283560603600400,[44, 2, 24, 3, 4, 5]), (545390643,596254729224865296,[44, 1, 2, 24, 3, 4, 5]), (869007360,631157660695709200,[30, 2, 1, 3, 4, 5, 37]), (869007360,632283559496303120,[30, 24, 1, 3, 4, 5, 37]), (30150657,631157660695709200,[14, 2, 1, 24, 4, 5, 37]), (46931970,632283560603600400,[45, 1, 24, 3, 5, 37])]
+def shardV1_700 : List St := decodeTapeV1 [(46931970,631157660695709200,[45, 2, 1, 24, 3, 5, 37]), (281870352,631157660695709200,[15, 2, 1, 24, 3, 4, 37]), (550371360,631157660695709200,[40, 2, 1, 24, 3, 4, 5]), (855904257,632283560603600400,[27, 1, 2, 4, 5, 37]), (855904257,632283559496303120,[27, 24, 1, 2, 4, 5, 37]), (855904257,632283560603600400,[27, 3, 1, 2, 4, 5, 37]), (856170498,632283559496303120,[28, 24, 1, 2, 3, 5, 37]), (859897872,632283560603600400,[31, 1, 2, 3, 4, 37]), (859897872,632283559496303120,[31, 24, 1, 2, 3, 4, 37]), (859897872,632283560603599376,[31, 5, 1, 2, 3, 4, 37])]
+def shardV1_710 : List St := decodeTapeV1 [(864157728,632283559496303120,[43, 24, 1, 2, 3, 4, 5]), (51130371,632283560603600400,[16, 3, 1, 2, 24, 5, 37]), (289738769,632283560603600400,[17, 3, 1, 2, 24, 4, 37]), (289738769,632283560603599376,[17, 5, 1, 2, 24, 4, 37]), (562434081,632283560603600400,[41, 3, 1, 2, 24, 4, 5]), (306782226,632283560603599376,[18, 5, 1, 2, 24, 3, 37]), (818085936,632283560603599376,[42, 5, 1, 2, 24, 3, 4]), (869216256,596254729224865296,[19, 2, 24, 3, 4, 5, 37]), (855846963,631157660695709200,[21, 1, 24, 3, 4, 5, 37]), (13578291,632283559496303120,[29, 1, 2, 3, 4, 5, 37])]
+def shardV1_720 : List St := decodeTapeV1 [(852172850,632283560603600400,[22, 1, 2, 24, 4, 5, 37]), (596520995,632283560603599376,[23, 1, 2, 24, 3, 4, 37]), (13578240,668239824214902288,[10, 6, 24, 3, 4, 5, 37]), (13578240,667150208190727696,[10, 2, 24, 3, 4, 5, 37]), (855846912,668239824214902288,[26, 6, 2, 3, 4, 5, 37]), (855846912,668276106991321616,[26, 24, 2, 3, 4, 5, 37]), (17248257,668239824214902288,[11, 6, 2, 24, 4, 5, 37]), (34287618,668239824214902288,[12, 6, 2, 24, 3, 5, 37]), (272838672,668239824214902288,[13, 6, 2, 24, 3, 4, 37]), (545468448,668276108098618896,[39, 2, 24, 3, 4, 5])]
+def shardV1_730 : List St := decodeTapeV1 [(545468448,668239824214902288,[39, 6, 2, 24, 3, 4, 5]), (869007360,667150208190727696,[30, 2, 6, 3, 4, 5, 37]), (869007360,668276106991321616,[30, 24, 6, 3, 4, 5, 37]), (30150657,668276108098618896,[14, 6, 24, 4, 5, 37]), (30150657,667150208190727696,[14, 2, 6, 24, 4, 5, 37]), (30150657,668276108098618896,[14, 3, 6, 24, 4, 5, 37]), (46931970,667150208190727696,[45, 2, 6, 24, 3, 5, 37]), (281870352,668276108098618896,[15, 6, 24, 3, 4, 37]), (281870352,667150208190727696,[15, 2, 6, 24, 3, 4, 37]), (281870352,668276108098617872,[15, 5, 6, 24, 3, 4, 37])]
+def shardV1_740 : List St := decodeTapeV1 [(550371360,667150208190727696,[40, 2, 6, 24, 3, 4, 5]), (855904257,668276106991321616,[27, 24, 6, 2, 4, 5, 37]), (856170498,668276108098618896,[28, 6, 2, 3, 5, 37]), (856170498,668276106991321616,[28, 24, 6, 2, 3, 5, 37]), (859897872,668276106991321616,[31, 24, 6, 2, 3, 4, 37]), (864157728,668276106991321616,[43, 24, 6, 2, 3, 4, 5]), (51130371,668276108098618896,[16, 3, 6, 2, 24, 5, 37]), (289738769,668276108098618896,[17, 3, 6, 2, 24, 4, 37]), (289738769,668276108098617872,[17, 5, 6, 2, 24, 4, 37]), (562434081,668276108098618896,[41, 3, 6, 2, 24, 4, 5])]
+def shardV1_750 : List St := decodeTapeV1 [(306782226,668276108098617872,[18, 5, 6, 2, 24, 3, 37]), (818085936,668276108098617872,[42, 5, 6, 2, 24, 3, 4]), (869007411,668239824214902288,[20, 2, 24, 3, 4, 5, 37]), (855846963,667150208190727696,[21, 6, 24, 3, 4, 5, 37]), (13578291,668276106991321616,[29, 6, 2, 3, 4, 5, 37]), (852172850,668276108098618896,[22, 6, 2, 24, 4, 5, 37]), (596520995,668276108098617872,[23, 6, 2, 24, 3, 4, 37]), (208947,596182161457432080,[0, 1, 6, 2, 24, 3, 4, 5, 37]), (13369395,595092545433257488,[7, 1, 2, 6, 24, 3, 4, 5, 37]), (855638067,596218444233851408,[25, 1, 24, 6, 2, 3, 4, 5, 37])]
+def shardV1_760 : List St := decodeTapeV1 [(1,596218445341148688,[32, 6, 2, 24, 4, 5, 37]), (17043507,632247276719883792,[8, 6, 2, 24, 4, 5, 37]), (17043507,596218445341148688,[8, 1, 6, 2, 24, 4, 5, 37]), (17043507,632247276719883792,[8, 3, 6, 2, 24, 4, 5, 37]), (17043507,596218445341148688,[8, 1, 3, 6, 2, 24, 4, 5, 37]), (34086963,632247276719883792,[38, 6, 2, 24, 3, 5, 37]), (34086963,596218445341148688,[38, 1, 6, 2, 24, 3, 5, 37]), (16,596218445341147664,[46, 6, 2, 24, 3, 4, 37]), (272695347,632247276719883792,[9, 6, 2, 24, 3, 4, 37]), (272695347,596218445341148688,[9, 1, 6, 2, 24, 3, 4, 37])]
+def shardV1_770 : List St := decodeTapeV1 [(272695347,632247276719882768,[9, 5, 6, 2, 24, 3, 4, 37]), (272695347,596218445341147664,[9, 1, 5, 6, 2, 24, 3, 4, 37]), (545390643,632247276719883792,[44, 6, 2, 24, 3, 4, 5]), (545390643,596218445341148688,[44, 1, 6, 2, 24, 3, 4, 5]), (13578240,631085092928275984,[10, 6, 2, 1, 24, 3, 4, 5, 37]), (855846912,632210992836167184,[26, 6, 1, 2, 3, 4, 5, 37]), (855846912,632247275612586512,[26, 24, 1, 2, 3, 4, 5, 37]), (855846912,632210991728869904,[26, 6, 24, 1, 2, 3, 4, 5, 37]), (4096,632210992836167184,[33, 1, 2, 24, 4, 5, 37]), (4096,632210992836167184,[33, 3, 1, 2, 24, 4, 5, 37])]
+def shardV1_780 : List St := decodeTapeV1 [(17248257,632247276719883792,[11, 1, 2, 24, 4, 5, 37]), (17248257,632210992836167184,[11, 6, 1, 2, 24, 4, 5, 37]), (17248257,632247276719883792,[11, 3, 1, 2, 24, 4, 5, 37]), (17248257,632210992836167184,[11, 6, 3, 1, 2, 24, 4, 5, 37]), (34287618,632247276719883792,[12, 1, 2, 24, 3, 5, 37]), (34287618,632210992836167184,[12, 6, 1, 2, 24, 3, 5, 37]), (65536,632210992836166160,[47, 1, 2, 24, 3, 4, 37]), (272838672,632247276719883792,[13, 1, 2, 24, 3, 4, 37]), (272838672,632210992836167184,[13, 6, 1, 2, 24, 3, 4, 37]), (272838672,632247276719882768,[13, 5, 1, 2, 24, 3, 4, 37])]
+def shardV1_790 : List St := decodeTapeV1 [(272838672,632210992836166160,[13, 6, 5, 1, 2, 24, 3, 4, 37]), (545468448,632247276719883792,[39, 1, 2, 24, 3, 4, 5]), (545468448,632210992836167184,[39, 6, 1, 2, 24, 3, 4, 5]), (869007360,631121375704695312,[30, 2, 24, 1, 6, 3, 4, 5, 37]), (262144,631121376811992592,[34, 1, 6, 24, 4, 5, 37]), (30150657,632247276719883792,[14, 1, 6, 24, 4, 5, 37]), (30150657,631121376811992592,[14, 2, 1, 6, 24, 4, 5, 37]), (30150657,632247276719883792,[14, 3, 1, 6, 24, 4, 5, 37]), (30150657,631121376811992592,[14, 2, 3, 1, 6, 24, 4, 5, 37]), (46931970,632247276719883792,[45, 1, 6, 24, 3, 5, 37])]
+def shardV1_800 : List St := decodeTapeV1 [(46931970,631121376811992592,[45, 2, 1, 6, 24, 3, 5, 37]), (4194304,631121376811991568,[48, 1, 6, 24, 3, 4, 37]), (281870352,632247276719883792,[15, 1, 6, 24, 3, 4, 37]), (281870352,631121376811992592,[15, 2, 1, 6, 24, 3, 4, 37]), (281870352,632247276719882768,[15, 5, 1, 6, 24, 3, 4, 37]), (281870352,631121376811991568,[15, 2, 5, 1, 6, 24, 3, 4, 37]), (550371360,632247276719883792,[40, 1, 6, 24, 3, 4, 5]), (550371360,631121376811992592,[40, 2, 1, 6, 24, 3, 4, 5]), (16777216,632247275612586512,[35, 1, 6, 2, 4, 5, 37]), (855904257,632247276719883792,[27, 1, 6, 2, 4, 5, 37])]
+def shardV1_810 : List St := decodeTapeV1 [(855904257,632247275612586512,[27, 24, 1, 6, 2, 4, 5, 37]), (855904257,632247276719883792,[27, 3, 1, 6, 2, 4, 5, 37]), (855904257,632247275612586512,[27, 24, 3, 1, 6, 2, 4, 5, 37]), (856170498,632247276719883792,[28, 1, 6, 2, 3, 5, 37]), (856170498,632247275612586512,[28, 24, 1, 6, 2, 3, 5, 37]), (268435456,632247275612587536,[36, 1, 6, 2, 3, 4, 37]), (268435456,632247275612586512,[36, 5, 1, 6, 2, 3, 4, 37]), (859897872,632247276719883792,[31, 1, 6, 2, 3, 4, 37]), (859897872,632247275612586512,[31, 24, 1, 6, 2, 3, 4, 37]), (859897872,632247276719882768,[31, 5, 1, 6, 2, 3, 4, 37])]
+def shardV1_820 : List St := decodeTapeV1 [(864157728,632247276719883792,[43, 1, 6, 2, 3, 4, 5]), (864157728,632247275612586512,[43, 24, 1, 6, 2, 3, 4, 5]), (289738769,632247276719882768,[17, 3, 5, 1, 6, 2, 24, 4, 37]), (869216256,596218445341148688,[19, 6, 2, 24, 3, 4, 5, 37]), (869007411,632210992836167184,[20, 1, 2, 24, 3, 4, 5, 37]), (855846963,631121376811992592,[21, 1, 6, 24, 3, 4, 5, 37]), (13578291,632247275612586512,[29, 1, 6, 2, 3, 4, 5, 37]), (852172850,632247276719883792,[22, 1, 6, 2, 24, 4, 5, 37]), (852172850,632247276719883792,[22, 3, 1, 6, 2, 24, 4, 5, 37]), (596520995,632247276719882768,[23, 1, 6, 2, 24, 3, 4, 37])]
+def firstV1 : List St := shardV1_0 ++ shardV1_10 ++ shardV1_20 ++ shardV1_30 ++ shardV1_40 ++ shardV1_50 ++ shardV1_60 ++ shardV1_70 ++ shardV1_80 ++ shardV1_90 ++ shardV1_100 ++ shardV1_110 ++ shardV1_120 ++ shardV1_130 ++ shardV1_140 ++ shardV1_150 ++ shardV1_160 ++ shardV1_170 ++ shardV1_180 ++ shardV1_190 ++ shardV1_200 ++ shardV1_210 ++ shardV1_220 ++ shardV1_230 ++ shardV1_240 ++ shardV1_250 ++ shardV1_260 ++ shardV1_270 ++ shardV1_280 ++ shardV1_290 ++ shardV1_300 ++ shardV1_310 ++ shardV1_320 ++ shardV1_330 ++ shardV1_340 ++ shardV1_350 ++ shardV1_360 ++ shardV1_370 ++ shardV1_380 ++ shardV1_390 ++ shardV1_400 ++ shardV1_410 ++ shardV1_420 ++ shardV1_430 ++ shardV1_440 ++ shardV1_450 ++ shardV1_460 ++ shardV1_470 ++ shardV1_480 ++ shardV1_490 ++ shardV1_500 ++ shardV1_510 ++ shardV1_520 ++ shardV1_530 ++ shardV1_540 ++ shardV1_550 ++ shardV1_560 ++ shardV1_570 ++ shardV1_580 ++ shardV1_590 ++ shardV1_600 ++ shardV1_610 ++ shardV1_620 ++ shardV1_630 ++ shardV1_640 ++ shardV1_650 ++ shardV1_660 ++ shardV1_670 ++ shardV1_680 ++ shardV1_690 ++ shardV1_700 ++ shardV1_710 ++ shardV1_720 ++ shardV1_730 ++ shardV1_740 ++ shardV1_750 ++ shardV1_760 ++ shardV1_770 ++ shardV1_780 ++ shardV1_790 ++ shardV1_800 ++ shardV1_810 ++ shardV1_820
+set_option maxRecDepth 100000 in
+set_option maxHeartbeats 0 in
+lemma firstV1_exact : symbolicV1 = firstV1 := by rfl
 def continuationV1 (s : St) : Bool :=
-  !noptF 0x33cf3033 0x100f2021 0x23c01012 0xffffffffffffffff 2398662340505216616480 8 s.ls s.pz s.ws
+  !noptF noBonus 0x33cf3033 0x100f2021 0x23c01012 0x7fffffffffffffff 595056260442243600 8 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_0 : ((firstV1.drop 0).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_0 : shardV1_0.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_10 : ((firstV1.drop 10).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_10 : shardV1_10.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_20 : ((firstV1.drop 20).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_20 : shardV1_20.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_30 : ((firstV1.drop 30).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_30 : shardV1_30.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_40 : ((firstV1.drop 40).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_40 : shardV1_40.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_50 : ((firstV1.drop 50).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_50 : shardV1_50.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_60 : ((firstV1.drop 60).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_60 : shardV1_60.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_70 : ((firstV1.drop 70).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_70 : shardV1_70.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_80 : ((firstV1.drop 80).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_80 : shardV1_80.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_90 : ((firstV1.drop 90).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_90 : shardV1_90.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_100 : ((firstV1.drop 100).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_100 : shardV1_100.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_110 : ((firstV1.drop 110).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_110 : shardV1_110.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_120 : ((firstV1.drop 120).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_120 : shardV1_120.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_130 : ((firstV1.drop 130).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_130 : shardV1_130.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_140 : ((firstV1.drop 140).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_140 : shardV1_140.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_150 : ((firstV1.drop 150).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_150 : shardV1_150.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_160 : ((firstV1.drop 160).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_160 : shardV1_160.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_170 : ((firstV1.drop 170).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_170 : shardV1_170.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_180 : ((firstV1.drop 180).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_180 : shardV1_180.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_190 : ((firstV1.drop 190).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_190 : shardV1_190.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_200 : ((firstV1.drop 200).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_200 : shardV1_200.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_210 : ((firstV1.drop 210).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_210 : shardV1_210.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_220 : ((firstV1.drop 220).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_220 : shardV1_220.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_230 : ((firstV1.drop 230).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_230 : shardV1_230.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_240 : ((firstV1.drop 240).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_240 : shardV1_240.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_250 : ((firstV1.drop 250).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_250 : shardV1_250.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_260 : ((firstV1.drop 260).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_260 : shardV1_260.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_270 : ((firstV1.drop 270).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_270 : shardV1_270.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_280 : ((firstV1.drop 280).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_280 : shardV1_280.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_290 : ((firstV1.drop 290).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_290 : shardV1_290.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_300 : ((firstV1.drop 300).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_300 : shardV1_300.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_310 : ((firstV1.drop 310).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_310 : shardV1_310.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_320 : ((firstV1.drop 320).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_320 : shardV1_320.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_330 : ((firstV1.drop 330).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_330 : shardV1_330.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_340 : ((firstV1.drop 340).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_340 : shardV1_340.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_350 : ((firstV1.drop 350).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_350 : shardV1_350.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_360 : ((firstV1.drop 360).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_360 : shardV1_360.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_370 : ((firstV1.drop 370).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_370 : shardV1_370.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_380 : ((firstV1.drop 380).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_380 : shardV1_380.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_390 : ((firstV1.drop 390).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_390 : shardV1_390.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_400 : ((firstV1.drop 400).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_400 : shardV1_400.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_410 : ((firstV1.drop 410).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_410 : shardV1_410.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_420 : ((firstV1.drop 420).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_420 : shardV1_420.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_430 : ((firstV1.drop 430).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_430 : shardV1_430.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_440 : ((firstV1.drop 440).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_440 : shardV1_440.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_450 : ((firstV1.drop 450).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_450 : shardV1_450.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_460 : ((firstV1.drop 460).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_460 : shardV1_460.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_470 : ((firstV1.drop 470).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_470 : shardV1_470.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_480 : ((firstV1.drop 480).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_480 : shardV1_480.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_490 : ((firstV1.drop 490).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_490 : shardV1_490.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_500 : ((firstV1.drop 500).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_500 : shardV1_500.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_510 : ((firstV1.drop 510).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_510 : shardV1_510.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_520 : ((firstV1.drop 520).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_520 : shardV1_520.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_530 : ((firstV1.drop 530).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_530 : shardV1_530.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_540 : ((firstV1.drop 540).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_540 : shardV1_540.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_550 : ((firstV1.drop 550).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_550 : shardV1_550.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_560 : ((firstV1.drop 560).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_560 : shardV1_560.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_570 : ((firstV1.drop 570).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_570 : shardV1_570.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_580 : ((firstV1.drop 580).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_580 : shardV1_580.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_590 : ((firstV1.drop 590).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_590 : shardV1_590.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_600 : ((firstV1.drop 600).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_600 : shardV1_600.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_610 : ((firstV1.drop 610).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_610 : shardV1_610.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_620 : ((firstV1.drop 620).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_620 : shardV1_620.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_630 : ((firstV1.drop 630).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_630 : shardV1_630.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_640 : ((firstV1.drop 640).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_640 : shardV1_640.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_650 : ((firstV1.drop 650).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_650 : shardV1_650.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_660 : ((firstV1.drop 660).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_660 : shardV1_660.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_670 : ((firstV1.drop 670).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_670 : shardV1_670.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_680 : ((firstV1.drop 680).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_680 : shardV1_680.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_690 : ((firstV1.drop 690).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_690 : shardV1_690.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_700 : ((firstV1.drop 700).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_700 : shardV1_700.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_710 : ((firstV1.drop 710).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_710 : shardV1_710.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_720 : ((firstV1.drop 720).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_720 : shardV1_720.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_730 : ((firstV1.drop 730).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_730 : shardV1_730.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_740 : ((firstV1.drop 740).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_740 : shardV1_740.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_750 : ((firstV1.drop 750).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_750 : shardV1_750.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_760 : ((firstV1.drop 760).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_760 : shardV1_760.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_770 : ((firstV1.drop 770).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_770 : shardV1_770.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_780 : ((firstV1.drop 780).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_780 : shardV1_780.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_790 : ((firstV1.drop 790).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_790 : shardV1_790.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_800 : ((firstV1.drop 800).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_800 : shardV1_800.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_810 : ((firstV1.drop 810).take 10).all continuationV1 = true := by decide +kernel
+lemma checkedV1_810 : shardV1_810.all continuationV1 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma checkedV1_820 : (firstV1.drop 820).all continuationV1 = true := by decide +kernel
+lemma checkedV1_820 : shardV1_820.all continuationV1 = true := by decide +kernel
 
 lemma impossibleV1 : rootsV1.all rejectedV1 = true := by
-  apply expand_refute 0x33cf3033 0x100f2021 0x23c01012 0xffffffffffffffff 2398662340505216616480 6
+  apply expand_refute noBonus 0x33cf3033 0x100f2021 0x23c01012 0x7fffffffffffffff 595056260442243600 6
   · decide +kernel
-  · change firstV1.all continuationV1 = true
-    have h820 := checkedV1_820
-    have h810 := allFromSlice continuationV1 firstV1 810 10 checkedV1_810 h820
-    have h800 := allFromSlice continuationV1 firstV1 800 10 checkedV1_800 h810
-    have h790 := allFromSlice continuationV1 firstV1 790 10 checkedV1_790 h800
-    have h780 := allFromSlice continuationV1 firstV1 780 10 checkedV1_780 h790
-    have h770 := allFromSlice continuationV1 firstV1 770 10 checkedV1_770 h780
-    have h760 := allFromSlice continuationV1 firstV1 760 10 checkedV1_760 h770
-    have h750 := allFromSlice continuationV1 firstV1 750 10 checkedV1_750 h760
-    have h740 := allFromSlice continuationV1 firstV1 740 10 checkedV1_740 h750
-    have h730 := allFromSlice continuationV1 firstV1 730 10 checkedV1_730 h740
-    have h720 := allFromSlice continuationV1 firstV1 720 10 checkedV1_720 h730
-    have h710 := allFromSlice continuationV1 firstV1 710 10 checkedV1_710 h720
-    have h700 := allFromSlice continuationV1 firstV1 700 10 checkedV1_700 h710
-    have h690 := allFromSlice continuationV1 firstV1 690 10 checkedV1_690 h700
-    have h680 := allFromSlice continuationV1 firstV1 680 10 checkedV1_680 h690
-    have h670 := allFromSlice continuationV1 firstV1 670 10 checkedV1_670 h680
-    have h660 := allFromSlice continuationV1 firstV1 660 10 checkedV1_660 h670
-    have h650 := allFromSlice continuationV1 firstV1 650 10 checkedV1_650 h660
-    have h640 := allFromSlice continuationV1 firstV1 640 10 checkedV1_640 h650
-    have h630 := allFromSlice continuationV1 firstV1 630 10 checkedV1_630 h640
-    have h620 := allFromSlice continuationV1 firstV1 620 10 checkedV1_620 h630
-    have h610 := allFromSlice continuationV1 firstV1 610 10 checkedV1_610 h620
-    have h600 := allFromSlice continuationV1 firstV1 600 10 checkedV1_600 h610
-    have h590 := allFromSlice continuationV1 firstV1 590 10 checkedV1_590 h600
-    have h580 := allFromSlice continuationV1 firstV1 580 10 checkedV1_580 h590
-    have h570 := allFromSlice continuationV1 firstV1 570 10 checkedV1_570 h580
-    have h560 := allFromSlice continuationV1 firstV1 560 10 checkedV1_560 h570
-    have h550 := allFromSlice continuationV1 firstV1 550 10 checkedV1_550 h560
-    have h540 := allFromSlice continuationV1 firstV1 540 10 checkedV1_540 h550
-    have h530 := allFromSlice continuationV1 firstV1 530 10 checkedV1_530 h540
-    have h520 := allFromSlice continuationV1 firstV1 520 10 checkedV1_520 h530
-    have h510 := allFromSlice continuationV1 firstV1 510 10 checkedV1_510 h520
-    have h500 := allFromSlice continuationV1 firstV1 500 10 checkedV1_500 h510
-    have h490 := allFromSlice continuationV1 firstV1 490 10 checkedV1_490 h500
-    have h480 := allFromSlice continuationV1 firstV1 480 10 checkedV1_480 h490
-    have h470 := allFromSlice continuationV1 firstV1 470 10 checkedV1_470 h480
-    have h460 := allFromSlice continuationV1 firstV1 460 10 checkedV1_460 h470
-    have h450 := allFromSlice continuationV1 firstV1 450 10 checkedV1_450 h460
-    have h440 := allFromSlice continuationV1 firstV1 440 10 checkedV1_440 h450
-    have h430 := allFromSlice continuationV1 firstV1 430 10 checkedV1_430 h440
-    have h420 := allFromSlice continuationV1 firstV1 420 10 checkedV1_420 h430
-    have h410 := allFromSlice continuationV1 firstV1 410 10 checkedV1_410 h420
-    have h400 := allFromSlice continuationV1 firstV1 400 10 checkedV1_400 h410
-    have h390 := allFromSlice continuationV1 firstV1 390 10 checkedV1_390 h400
-    have h380 := allFromSlice continuationV1 firstV1 380 10 checkedV1_380 h390
-    have h370 := allFromSlice continuationV1 firstV1 370 10 checkedV1_370 h380
-    have h360 := allFromSlice continuationV1 firstV1 360 10 checkedV1_360 h370
-    have h350 := allFromSlice continuationV1 firstV1 350 10 checkedV1_350 h360
-    have h340 := allFromSlice continuationV1 firstV1 340 10 checkedV1_340 h350
-    have h330 := allFromSlice continuationV1 firstV1 330 10 checkedV1_330 h340
-    have h320 := allFromSlice continuationV1 firstV1 320 10 checkedV1_320 h330
-    have h310 := allFromSlice continuationV1 firstV1 310 10 checkedV1_310 h320
-    have h300 := allFromSlice continuationV1 firstV1 300 10 checkedV1_300 h310
-    have h290 := allFromSlice continuationV1 firstV1 290 10 checkedV1_290 h300
-    have h280 := allFromSlice continuationV1 firstV1 280 10 checkedV1_280 h290
-    have h270 := allFromSlice continuationV1 firstV1 270 10 checkedV1_270 h280
-    have h260 := allFromSlice continuationV1 firstV1 260 10 checkedV1_260 h270
-    have h250 := allFromSlice continuationV1 firstV1 250 10 checkedV1_250 h260
-    have h240 := allFromSlice continuationV1 firstV1 240 10 checkedV1_240 h250
-    have h230 := allFromSlice continuationV1 firstV1 230 10 checkedV1_230 h240
-    have h220 := allFromSlice continuationV1 firstV1 220 10 checkedV1_220 h230
-    have h210 := allFromSlice continuationV1 firstV1 210 10 checkedV1_210 h220
-    have h200 := allFromSlice continuationV1 firstV1 200 10 checkedV1_200 h210
-    have h190 := allFromSlice continuationV1 firstV1 190 10 checkedV1_190 h200
-    have h180 := allFromSlice continuationV1 firstV1 180 10 checkedV1_180 h190
-    have h170 := allFromSlice continuationV1 firstV1 170 10 checkedV1_170 h180
-    have h160 := allFromSlice continuationV1 firstV1 160 10 checkedV1_160 h170
-    have h150 := allFromSlice continuationV1 firstV1 150 10 checkedV1_150 h160
-    have h140 := allFromSlice continuationV1 firstV1 140 10 checkedV1_140 h150
-    have h130 := allFromSlice continuationV1 firstV1 130 10 checkedV1_130 h140
-    have h120 := allFromSlice continuationV1 firstV1 120 10 checkedV1_120 h130
-    have h110 := allFromSlice continuationV1 firstV1 110 10 checkedV1_110 h120
-    have h100 := allFromSlice continuationV1 firstV1 100 10 checkedV1_100 h110
-    have h90 := allFromSlice continuationV1 firstV1 90 10 checkedV1_90 h100
-    have h80 := allFromSlice continuationV1 firstV1 80 10 checkedV1_80 h90
-    have h70 := allFromSlice continuationV1 firstV1 70 10 checkedV1_70 h80
-    have h60 := allFromSlice continuationV1 firstV1 60 10 checkedV1_60 h70
-    have h50 := allFromSlice continuationV1 firstV1 50 10 checkedV1_50 h60
-    have h40 := allFromSlice continuationV1 firstV1 40 10 checkedV1_40 h50
-    have h30 := allFromSlice continuationV1 firstV1 30 10 checkedV1_30 h40
-    have h20 := allFromSlice continuationV1 firstV1 20 10 checkedV1_20 h30
-    have h10 := allFromSlice continuationV1 firstV1 10 10 checkedV1_10 h20
-    have h0 := allFromSlice continuationV1 firstV1 0 10 checkedV1_0 h10
-    simpa only [List.drop_zero] using h0
+  · change symbolicV1.all continuationV1 = true
+    rw [firstV1_exact]
+    simp only [firstV1, List.all_append, Bool.true_and, checkedV1_0, checkedV1_10, checkedV1_20, checkedV1_30, checkedV1_40, checkedV1_50, checkedV1_60, checkedV1_70, checkedV1_80, checkedV1_90, checkedV1_100, checkedV1_110, checkedV1_120, checkedV1_130, checkedV1_140, checkedV1_150, checkedV1_160, checkedV1_170, checkedV1_180, checkedV1_190, checkedV1_200, checkedV1_210, checkedV1_220, checkedV1_230, checkedV1_240, checkedV1_250, checkedV1_260, checkedV1_270, checkedV1_280, checkedV1_290, checkedV1_300, checkedV1_310, checkedV1_320, checkedV1_330, checkedV1_340, checkedV1_350, checkedV1_360, checkedV1_370, checkedV1_380, checkedV1_390, checkedV1_400, checkedV1_410, checkedV1_420, checkedV1_430, checkedV1_440, checkedV1_450, checkedV1_460, checkedV1_470, checkedV1_480, checkedV1_490, checkedV1_500, checkedV1_510, checkedV1_520, checkedV1_530, checkedV1_540, checkedV1_550, checkedV1_560, checkedV1_570, checkedV1_580, checkedV1_590, checkedV1_600, checkedV1_610, checkedV1_620, checkedV1_630, checkedV1_640, checkedV1_650, checkedV1_660, checkedV1_670, checkedV1_680, checkedV1_690, checkedV1_700, checkedV1_710, checkedV1_720, checkedV1_730, checkedV1_740, checkedV1_750, checkedV1_760, checkedV1_770, checkedV1_780, checkedV1_790, checkedV1_800, checkedV1_810, checkedV1_820]
 lemma floorV1 : SubRefute rawV1 0x33cf3033 9 := by
-  apply prove_submat rawV1 wordsValidV1
+  apply prove_submat rawV1 (noBonus_good (avM rawV1) lanesV1) wordsValidV1
   · intro p hp
     simp only [lanesV1,List.mem_cons,List.mem_nil_iff,or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -5058,7 +5221,7 @@ def wordsV2Q0 : List W := [⟨0x33,0xfff,0xc30c30c3,0xf3c,0xc30c3f3c,0x0,0x0,0x0
 def rootsV2Q0 : List St := (wordsV2Q0.sublists.filter (okRoot 0xfffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV2Q0 (s : St) : Bool :=
-    !noptF 0x33033033 0x10032021 0x23001012 0xfffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0x33033033 0x10032021 0x23001012 0xfffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV2Q0 : checkNode rawV2 0x33033033 0x10032021 0x23001012 0xfffffffff 0 0 7 lanesV2Q0 wordsV2Q0 = true := by decide +kernel
@@ -5066,7 +5229,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV2Q0 : rootsV2Q0.all rejectedV2Q0 = true := by decide +kernel
 lemma floorV2Q0 : SubRefute rawV2 0x33033033 7 := by
-  apply prove_submat rawV2 wordsValidV2Q0
+  apply prove_submat rawV2 (noBonus_good (avM rawV2) lanesV2Q0) wordsValidV2Q0
   · simp [lanesV2Q0]
   · simpa [rootsV2Q0,rejectedV2Q0] using impossibleV2Q0
 
@@ -5075,7 +5238,7 @@ def wordsV2Q1 : List W := [⟨0x23,0x3f,0x9249,0x36,0x9276,0x0,0x0,0x0⟩,⟨0x8
 def rootsV2Q1 : List St := (wordsV2Q1.sublists.filter (okRoot 0x3ffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV2Q1 (s : St) : Bool :=
-    !noptF 0x8e3023 0xe2021 0x801002 0x3ffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0x8e3023 0xe2021 0x801002 0x3ffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV2Q1 : checkNode rawV2 0x8e3023 0xe2021 0x801002 0x3ffff 0 0 7 lanesV2Q1 wordsV2Q1 = true := by decide +kernel
@@ -5083,7 +5246,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV2Q1 : rootsV2Q1.all rejectedV2Q1 = true := by decide +kernel
 lemma floorV2Q1 : SubRefute rawV2 0x8e3023 7 := by
-  apply prove_submat rawV2 wordsValidV2Q1
+  apply prove_submat rawV2 (noBonus_good (avM rawV2) lanesV2Q1) wordsValidV2Q1
   · simp [lanesV2Q1]
   · simpa [rootsV2Q1,rejectedV2Q1] using impossibleV2Q1
 
@@ -5092,7 +5255,7 @@ def wordsV2Q2 : List W := [⟨0x32,0x3f,0xc30c30c3,0x3c,0xc30c30fc,0x0,0x0,0x0�
 def rootsV2Q2 : List St := (wordsV2Q2.sublists.filter (okRoot 0xfffffffff 0 0 8)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV2Q2 (s : St) : Bool :=
-    !noptF 0x32cb2032 0x100b2020 0x22c00012 0xfffffffff 0 8 s.ls s.pz s.ws
+    !noptF noBonus 0x32cb2032 0x100b2020 0x22c00012 0xfffffffff 0 8 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV2Q2 : checkNode rawV2 0x32cb2032 0x100b2020 0x22c00012 0xfffffffff 0 0 8 lanesV2Q2 wordsV2Q2 = true := by decide +kernel
@@ -5100,7 +5263,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV2Q2 : rootsV2Q2.all rejectedV2Q2 = true := by decide +kernel
 lemma floorV2Q2 : SubRefute rawV2 0x32cb2032 8 := by
-  apply prove_submat rawV2 wordsValidV2Q2
+  apply prove_submat rawV2 (noBonus_good (avM rawV2) lanesV2Q2) wordsValidV2Q2
   · simp [lanesV2Q2]
   · simpa [rootsV2Q2,rejectedV2Q2] using impossibleV2Q2
 
@@ -5109,7 +5272,7 @@ def wordsV2Q3 : List W := [⟨0x31,0xff,0x11111,0xee,0x111ee,0x0,0x0,0x0⟩,⟨0
 def rootsV2Q3 : List St := (wordsV2Q3.sublists.filter (okRoot 0xfffff 0 0 6)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV2Q3 (s : St) : Bool :=
-    !noptF 0x31031031 0x10030021 0x21001010 0xfffff 0 6 s.ls s.pz s.ws
+    !noptF noBonus 0x31031031 0x10030021 0x21001010 0xfffff 0 6 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV2Q3 : checkNode rawV2 0x31031031 0x10030021 0x21001010 0xfffff 0 0 6 lanesV2Q3 wordsV2Q3 = true := by decide +kernel
@@ -5117,7 +5280,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV2Q3 : rootsV2Q3.all rejectedV2Q3 = true := by decide +kernel
 lemma floorV2Q3 : SubRefute rawV2 0x31031031 6 := by
-  apply prove_submat rawV2 wordsValidV2Q3
+  apply prove_submat rawV2 (noBonus_good (avM rawV2) lanesV2Q3) wordsValidV2Q3
   · simp [lanesV2Q3]
   · simpa [rootsV2Q3,rejectedV2Q3] using impossibleV2Q3
 
@@ -5126,7 +5289,7 @@ def wordsV2Q4 : List W := [⟨0x31,0xfff,0x41041041,0xfbe,0x41041fbe,0x0,0x0,0x0
 def rootsV2Q4 : List St := (wordsV2Q4.sublists.filter (okRoot 0xfffffffff 0 0 8)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV2Q4 (s : St) : Bool :=
-    !noptF 0x31c71031 0x10070021 0x21c01010 0xfffffffff 0 8 s.ls s.pz s.ws
+    !noptF noBonus 0x31c71031 0x10070021 0x21c01010 0xfffffffff 0 8 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV2Q4 : checkNode rawV2 0x31c71031 0x10070021 0x21c01010 0xfffffffff 0 0 8 lanesV2Q4 wordsV2Q4 = true := by decide +kernel
@@ -5134,24 +5297,24 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV2Q4 : rootsV2Q4.all rejectedV2Q4 = true := by decide +kernel
 lemma floorV2Q4 : SubRefute rawV2 0x31c71031 8 := by
-  apply prove_submat rawV2 wordsValidV2Q4
+  apply prove_submat rawV2 (noBonus_good (avM rawV2) lanesV2Q4) wordsValidV2Q4
   · simp [lanesV2Q4]
   · simpa [rootsV2Q4,rejectedV2Q4] using impossibleV2Q4
 
 def lanesV2 : List (ℕ × ℕ) := [(855846963, 8), (9318435, 8), (852172850, 9), (822284337, 7), (835129393, 9)]
-def wordsV2 : List W := [⟨0x33,0xffff,0x303030303030303,0xfcfc,0x30303030303fcfc,0x0,0x0,0x0⟩,⟨0xcc0000,0xffff0000000000,0x1818181818181818,0xe7e70000000000,0x18e7e71818181818,0x40001,0x0,0x40001⟩,⟨0x33000000,0xff00000000000000,0xe0e0e0e0e0e0e0e0,0x1f00000000000000,0x1fe0e0e0e0e0e0e0,0x40,0x0,0x40⟩,⟨0x1041001,0xff00000000ff,0x2424242424242424,0xdb00000000db,0x2424db24242424db,0x1000,0x0,0x1000⟩,⟨0x2082002,0xff000000ff0000,0x4141414141414141,0xbe000000be0000,0x41be414141be4141,0x1040000,0x0,0x1040000⟩,⟨0x10410010,0xff000000ff000000,0xa0a0a0a0a0a0a0a,0xf5000000f5000000,0xf50a0a0af50a0a0a,0x40,0x0,0x40⟩]
-def rootsV2 : List St := (wordsV2.sublists.filter (okRoot 0xffffffffffffffff 545392672 562960546 10)).map
-    (fun ws => ⟨0, 562960546 - sumC ws, ws⟩)
+def wordsV2 : List W := [⟨0x33,0xffff,0x181818183030303,0xfcfc,0x18181818303fcfc,0x0,0x0,0x0⟩,⟨0xcc0000,0x7fff8000000000,0xc0c0c0c18181818,0x73f38000000000,0xc73f38c18181818,0x8001,0x0,0x8001⟩,⟨0x33000000,0x7f80000000000000,0x7070707060e0e0e0,0xf80000000000000,0xff0707060e0e0e0,0x20,0x0,0x20⟩,⟨0x1041001,0x7f80000000ff,0x1212121204242424,0x6d80000000db,0x12126d92042424db,0x400,0x0,0x400⟩,⟨0x2082002,0x7f800000ff0000,0x20a0a0a0a1414141,0x5f000000be0000,0x20df20a0a1be4141,0x108000,0x0,0x108000⟩,⟨0x10410010,0x7f8000007f000000,0x50505050a0a0a0a,0x7a80000075000000,0x7a850505750a0a0a,0x20,0x0,0x20⟩]
+def rootsV2 : List St := (wordsV2.sublists.filter (okRoot 0x7fffffffffffffff 17318416 18466386 10)).map
+    (fun ws => ⟨0, 18466386 - sumC ws, ws⟩)
 def rejectedV2 (s : St) : Bool :=
-    !noptF 0x33cf3033 0x100f2021 0x23c01012 0xffffffffffffffff 545392672 10 s.ls s.pz s.ws
+    !noptF noBonus 0x33cf3033 0x100f2021 0x23c01012 0x7fffffffffffffff 17318416 10 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV2 : checkNode rawV2 0x33cf3033 0x100f2021 0x23c01012 0xffffffffffffffff 545392672 562960546 10 lanesV2 wordsV2 = true := by decide +kernel
+lemma wordsValidV2 : checkNode rawV2 0x33cf3033 0x100f2021 0x23c01012 0x7fffffffffffffff 17318416 18466386 10 lanesV2 wordsV2 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV2 : rootsV2.all rejectedV2 = true := by decide +kernel
 lemma floorV2 : SubRefute rawV2 0x33cf3033 10 := by
-  apply prove_submat rawV2 wordsValidV2
+  apply prove_submat rawV2 (noBonus_good (avM rawV2) lanesV2) wordsValidV2
   · intro p hp
     simp only [lanesV2,List.mem_cons,List.mem_nil_iff,or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl
@@ -5169,7 +5332,7 @@ def wordsV3Q0 : List W := [⟨0xd40,0xffff,0x3030303,0xfcfc,0x303fcfc,0x0,0x0,0x
 def rootsV3Q0 : List St := (wordsV3Q0.sublists.filter (okRoot 0xffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV3Q0 (s : St) : Bool :=
-    !noptF 0xd75000d40 0x50000900 0xd25000440 0xffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0xd75000d40 0x50000900 0xd25000440 0xffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV3Q0 : checkNode rawV3 0xd75000d40 0x50000900 0xd25000440 0xffffffff 0 0 7 lanesV3Q0 wordsV3Q0 = true := by decide +kernel
@@ -5177,7 +5340,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV3Q0 : rootsV3Q0.all rejectedV3Q0 = true := by decide +kernel
 lemma floorV3Q0 : SubRefute rawV3 0xd75000d40 7 := by
-  apply prove_submat rawV3 wordsValidV3Q0
+  apply prove_submat rawV3 (noBonus_good (avM rawV3) lanesV3Q0) wordsValidV3Q0
   · simp [lanesV3Q0]
   · simpa [rootsV3Q0,rejectedV3Q0] using impossibleV3Q0
 
@@ -5186,7 +5349,7 @@ def wordsV3Q1 : List W := [⟨0xb40,0xffff,0x3030303,0xfcfc,0x303fcfc,0x0,0x0,0x
 def rootsV3Q1 : List St := (wordsV3Q1.sublists.filter (okRoot 0xffffffff 0 0 7)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV3Q1 (s : St) : Bool :=
-    !noptF 0xb6d000b40 0x48000900 0xb25000240 0xffffffff 0 7 s.ls s.pz s.ws
+    !noptF noBonus 0xb6d000b40 0x48000900 0xb25000240 0xffffffff 0 7 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV3Q1 : checkNode rawV3 0xb6d000b40 0x48000900 0xb25000240 0xffffffff 0 0 7 lanesV3Q1 wordsV3Q1 = true := by decide +kernel
@@ -5194,24 +5357,24 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV3Q1 : rootsV3Q1.all rejectedV3Q1 = true := by decide +kernel
 lemma floorV3Q1 : SubRefute rawV3 0xb6d000b40 7 := by
-  apply prove_submat rawV3 wordsValidV3Q1
+  apply prove_submat rawV3 (noBonus_good (avM rawV3) lanesV3Q1) wordsValidV3Q1
   · simp [lanesV3Q1]
   · simpa [rootsV3Q1,rejectedV3Q1] using impossibleV3Q1
 
 def lanesV3 : List (ℕ × ℕ) := [(57797512512, 8), (49073359680, 8)]
-def wordsV3 : List W := [⟨0x3d,0xfffffffffff,0x10020040080100200400801,0xffdffbff7fe,0x100200400801ffdffbff7fe,0x41,0x0,0x41⟩,⟨0xf40,0x3fffff00000000000,0xe01c0380700e01c0380700e,0x3f8ff100000000000,0xe01c03bf8ff101c0380700e,0x0,0x0,0x0⟩,⟨0x3d000000,0xfffffc0000000000000000,0x700e01c0380700e01c038070,0xf1fe3c0000000000000000,0x70f1fe3c380700e01c038070,0x0,0x0,0x0⟩,⟨0x41000041,0x7ff00000000000000000007ff,0x120240480901202404809012,0x7ed00000000000000000007ed,0x7ed02404809012024048097ed,0x0,0x0,0x0⟩,⟨0x208000208,0x1ffc00000001ffc00000,0x1042084108210420841082104,0x1bec00000001bec00000,0x104209bec82104209bec82104,0x1,0x0,0x1⟩,⟨0x410000410,0xffe0000000000000000000,0x20941282504a0941282504a09,0xbec0000000000000000000,0x209bec82504a0941282504a09,0x40,0x0,0x40⟩]
-def rootsV3 : List St := (wordsV3.sublists.filter (okRoot 0x7ffffffffffffffffffffffff 2080 2210 10)).map
-    (fun ws => ⟨0, 2210 - sumC ws, ws⟩)
+def wordsV3 : List W := [⟨0x3d,0xfffffffffff,0x10020040080100200400801,0xffdffbff7fe,0x100200400801ffdffbff7fe,0x21,0x0,0x21⟩,⟨0xf40,0x3fffff00000000000,0xe01c0380700e01c0380700e,0x3f8ff100000000000,0xe01c03bf8ff101c0380700e,0x0,0x0,0x0⟩,⟨0x3d000000,0xfffffc0000000000000000,0x700e01c0380700e01c038070,0xf1fe3c0000000000000000,0x70f1fe3c380700e01c038070,0x0,0x0,0x0⟩,⟨0x41000041,0x7ff00000000000000000007ff,0x120240480901202404809012,0x7ed00000000000000000007ed,0x7ed02404809012024048097ed,0x0,0x0,0x0⟩,⟨0x208000208,0x1ffc00000001ffc00000,0x1042084108210420841082104,0x1bec00000001bec00000,0x104209bec82104209bec82104,0x1,0x0,0x1⟩,⟨0x410000410,0xffe0000000000000000000,0x20941282504a0941282504a09,0xbec0000000000000000000,0x209bec82504a0941282504a09,0x20,0x0,0x20⟩]
+def rootsV3 : List St := (wordsV3.sublists.filter (okRoot 0x7ffffffffffffffffffffffff 528 594 10)).map
+    (fun ws => ⟨0, 594 - sumC ws, ws⟩)
 def rejectedV3 (s : St) : Bool :=
-    !noptF 0xf7d000f7d 0x5800092d 0xf25000650 0x7ffffffffffffffffffffffff 2080 10 s.ls s.pz s.ws
+    !noptF noBonus 0xf7d000f7d 0x5800092d 0xf25000650 0x7ffffffffffffffffffffffff 528 10 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma wordsValidV3 : checkNode rawV3 0xf7d000f7d 0x5800092d 0xf25000650 0x7ffffffffffffffffffffffff 2080 2210 10 lanesV3 wordsV3 = true := by decide +kernel
+lemma wordsValidV3 : checkNode rawV3 0xf7d000f7d 0x5800092d 0xf25000650 0x7ffffffffffffffffffffffff 528 594 10 lanesV3 wordsV3 = true := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV3 : rootsV3.all rejectedV3 = true := by decide +kernel
 lemma floorV3 : SubRefute rawV3 0xf7d000f7d 10 := by
-  apply prove_submat rawV3 wordsValidV3
+  apply prove_submat rawV3 (noBonus_good (avM rawV3) lanesV3) wordsValidV3
   · intro p hp
     simp only [lanesV3,List.mem_cons,List.mem_nil_iff,or_false] at hp
     rcases hp with rfl | rfl
@@ -5226,7 +5389,7 @@ def wordsV5 : List W := [⟨0xcc0,0xffff,0x303030303030303,0xfcfc,0x30303030303f
 def rootsV5 : List St := (wordsV5.sublists.filter (okRoot 0xffffffffffffffff 0 0 9)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV5 (s : St) : Bool :=
-    !noptF 0xcc0cf3cc0 0x400f2880 0xc80c01440 0xffffffffffffffff 0 9 s.ls s.pz s.ws
+    !noptF noBonus 0xcc0cf3cc0 0x400f2880 0xc80c01440 0xffffffffffffffff 0 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV5 : checkNode rawV5 0xcc0cf3cc0 0x400f2880 0xc80c01440 0xffffffffffffffff 0 0 9 lanesV5 wordsV5 = true := by decide +kernel
@@ -5234,7 +5397,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV5 : rootsV5.all rejectedV5 = true := by decide +kernel
 lemma floorV5 : SubRefute rawV5 0xcc0cf3cc0 9 := by
-  apply prove_submat rawV5 wordsValidV5
+  apply prove_submat rawV5 (noBonus_good (avM rawV5) lanesV5) wordsValidV5
   · simp [lanesV5]
   · simpa [rootsV5,rejectedV5] using impossibleV5
 
@@ -5245,7 +5408,7 @@ def wordsV6 : List W := [⟨0x39,0x7ffffff,0x40201008040201,0x7fbfdfe,0x4020100f
 def rootsV6 : List St := (wordsV6.sublists.filter (okRoot 0x7fffffffffffffff 0 0 9)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV6 (s : St) : Bool :=
-    !noptF 0xe79000e79 0x58000829 0xe21000650 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
+    !noptF noBonus 0xe79000e79 0x58000829 0xe21000650 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV6 : checkNode rawV6 0xe79000e79 0x58000829 0xe21000650 0x7fffffffffffffff 0 0 9 lanesV6 wordsV6 = true := by decide +kernel
@@ -5253,7 +5416,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV6 : rootsV6.all rejectedV6 = true := by decide +kernel
 lemma floorV6 : SubRefute rawV6 0xe79000e79 9 := by
-  apply prove_submat rawV6 wordsValidV6
+  apply prove_submat rawV6 (noBonus_good (avM rawV6) lanesV6) wordsValidV6
   · simp [lanesV6]
   · simpa [rootsV6,rejectedV6] using impossibleV6
 
@@ -5264,7 +5427,7 @@ def wordsV7 : List W := [⟨0x2b,0x1fffff,0x102040810204081,0x1fbf7e,0x102040810
 def rootsV7 : List St := (wordsV7.sublists.filter (okRoot 0x7fffffffffffffff 0 0 9)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV7 (s : St) : Bool :=
-    !noptF 0x2baeb02b 0x80ea029 0x23a01002 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
+    !noptF noBonus 0x2baeb02b 0x80ea029 0x23a01002 0x7fffffffffffffff 0 9 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV7 : checkNode rawV7 0x2baeb02b 0x80ea029 0x23a01002 0x7fffffffffffffff 0 0 9 lanesV7 wordsV7 = true := by decide +kernel
@@ -5272,7 +5435,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV7 : rootsV7.all rejectedV7 = true := by decide +kernel
 lemma floorV7 : SubRefute rawV7 0x2baeb02b 9 := by
-  apply prove_submat rawV7 wordsValidV7
+  apply prove_submat rawV7 (noBonus_good (avM rawV7) lanesV7) wordsValidV7
   · simp [lanesV7]
   · simpa [rootsV7,rejectedV7] using impossibleV7
 
@@ -5283,7 +5446,7 @@ def wordsV4S0 : List W := [⟨0xa40,0x7f,0x3060c183,0x7c,0x3060c1fc,0x0,0x0,0x0�
 def rootsV4S0 : List St := (wordsV4S0.sublists.filter (okRoot 0x7ffffffff 0 0 8)).map
     (fun ws => ⟨0, 0 - sumC ws, ws⟩)
 def rejectedV4S0 (s : St) : Bool :=
-    !noptF 0xa69029a40 0x48028800 0xa21001240 0x7ffffffff 0 8 s.ls s.pz s.ws
+    !noptF noBonus 0xa69029a40 0x48028800 0xa21001240 0x7ffffffff 0 8 s.ls s.pz s.ws
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma wordsValidV4S0 : checkNode rawV4S0 0xa69029a40 0x48028800 0xa21001240 0x7ffffffff 0 0 8 lanesV4S0 wordsV4S0 = true := by decide +kernel
@@ -5291,7 +5454,7 @@ set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma impossibleV4S0 : rootsV4S0.all rejectedV4S0 = true := by decide +kernel
 lemma floorV4S0 : SubRefute rawV4S0 0xa69029a40 8 := by
-  apply prove_submat rawV4S0 wordsValidV4S0
+  apply prove_submat rawV4S0 (noBonus_good (avM rawV4S0) lanesV4S0) wordsValidV4S0
   · simp [lanesV4S0]
   · simpa [rootsV4S0,rejectedV4S0] using impossibleV4S0
 
@@ -7482,7 +7645,7 @@ lemma borrowFirst : SubRefute rawV0 255591375 9 := by
 
 open PEqualNP.Outside.V_meta_125257__k14_aux.Packed in
 lemma wholeView0 : CompactImpOn rawV0 528222175 12 :=
-  compactOfRaw (by decide) (by decide) (floorV0 borrowFirst floorV0d1 floorV10 floorV11 floorV12 floorV0d5 floorV0d6 floorV0d7)
+  compactOfRaw (by decide) (by decide) (floorV0 borrowFirst floorV0d1 floorV10 floorV11 floorV12Strong floorV0d5 floorV0d6 floorV0d7)
 
 def activeRawOn (m : ℕ) (bank : List ℕ) : List ℕ :=
   ((bank.map (· &&& m)).dedup).filter (fun w => w != 0 && w != m)
