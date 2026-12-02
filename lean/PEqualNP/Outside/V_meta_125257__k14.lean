@@ -3706,10 +3706,8 @@ lemma packWhere_sound (test : ℕ → (ℕ × ℕ) → Bool) (j : ℕ) (lanes : 
           simp
 
 def tightPossible (balance allowed : ℕ) : ℕ :=
-  Nat.land (Nat.land allowed (Nat.shiftRight balance 5))
-    (Nat.xor allowed
-      (Nat.lor (Nat.lor (Nat.lor (Nat.lor balance (Nat.shiftRight balance 1))
-        (Nat.shiftRight balance 2)) (Nat.shiftRight balance 3)) (Nat.shiftRight balance 4)))
+  allowed &&& (balance >>> 4) &&&
+    (allowed ^^^ (balance ||| (balance >>> 1) ||| (balance >>> 2) ||| (balance >>> 3)))
 
 def eligibilityMask : ℕ → ℕ
   | 0 => 0
@@ -3717,7 +3715,7 @@ def eligibilityMask : ℕ → ℕ
 
 def tightTest (rawTest : ℕ → ℕ → Bool) (eligible z : ℕ) (a : W) (b : Option W)
     (j : ℕ) (scope : ℕ × ℕ) : Bool :=
-  Nat.testBit eligible (6 * j) && Nat.beq (laneVal a.c j) 0 &&
+  Nat.testBit eligible (5 * j) && Nat.beq (laneVal a.c j) 0 &&
     (b.elim true fun w => Nat.beq (laneVal w.c j) 0) &&
     orB (laneAlias scope.1 z a b) (rawTest scope.1 z)
 
