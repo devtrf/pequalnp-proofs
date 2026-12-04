@@ -1,0 +1,5 @@
+import Mathlib
+import PEqualNP.Defs
+
+theorem PEqualNP.Outside.L_lib_16898 : (PEqualNP.MetaComplexity.HasCircuitSize 6 (fun x : Fin 6 → Bool => (14772369366109244809 : ℕ).testBit (PEqualNP.MetaComplexity.tableIndex x)) 12) := by
+  decide +kernel
