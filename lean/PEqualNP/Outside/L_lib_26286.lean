@@ -1,0 +1,7 @@
+import Mathlib
+import PEqualNP.Defs
+
+theorem PEqualNP.Outside.L_lib_26286 : (∀ (E : List (ℕ × ℕ)),
+  E = [(0, 1), (0, 4), (0, 5), (1, 4), (1, 5), (2, 3), (2, 4), (2, 7), (2, 8), (3, 5), (3, 6), (3, 8), (4, 6), (5, 7), (6, 9), (7, 9), (8, 9)] →
+  ¬ ∃ col : ℕ → Fin 3, ∀ e ∈ E, col e.1 ≠ col e.2) := by
+  decide +kernel
